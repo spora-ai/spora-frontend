@@ -55,54 +55,59 @@ watch(() => props.user, (user) => {
   }
 }, { immediate: true })
 
+interface RoleBaselines {
+  wasAdmin: boolean
+  wasConsole: boolean
+  wasCreateGroup: boolean
+  wasCreateAgent: boolean
+}
+
+function baselinesFor(user: User): RoleBaselines {
+  // Baselines come from the live store entry, which already includes grants
+  // accepted by an earlier partially failed save; the props snapshot is the
+  // user from when the dialog opened and would miss a revoke on retry.
+  const current = usersStore.users.find((u) => u.id === user.id) ?? user
+  return {
+    wasAdmin: current.is_admin === true || current.roles.includes('ADMIN'),
+    wasConsole: current.roles.includes('CONSOLE'),
+    wasCreateGroup: current.roles.includes('CREATE_GROUP'),
+    wasCreateAgent: current.roles.includes('CREATE_AGENT'),
+  }
+}
+
+async function syncRole(userId: number, role: string, was: boolean, is: boolean): Promise<void> {
+  if (was && !is) {
+    await usersStore.revokeRole(userId, role)
+  } else if (!was && is) {
+    await usersStore.grantRole(userId, role)
+  }
+}
+
+async function syncRoles(userId: number, was: RoleBaselines): Promise<void> {
+  const isAdmin = form.value.isAdmin
+  await syncRole(userId, 'ADMIN', was.wasAdmin, isAdmin)
+  // ADMIN implies all three bits, so the explicit grants only matter once the
+  // final state is not admin. Syncing them when the final state is admin
+  // would grant roles that are already implied.
+  if (!isAdmin) {
+    await syncRole(userId, 'CONSOLE', was.wasConsole, form.value.canConsole)
+    await syncRole(userId, 'CREATE_GROUP', was.wasCreateGroup, form.value.canCreateGroup)
+    await syncRole(userId, 'CREATE_AGENT', was.wasCreateAgent, form.value.canCreateAgent)
+  }
+}
+
 async function save(): Promise<void> {
   const user = props.user
   if (!user) return
   saving.value = true
   editError.value = null
   try {
-    // Baselines come from the live store entry, which already includes grants
-    // accepted by an earlier partially failed save; the props snapshot is the
-    // user from when the dialog opened and would miss a revoke on retry.
-    const current = usersStore.users.find((u) => u.id === user.id) ?? user
-    const wasAdmin = current.is_admin === true || current.roles.includes('ADMIN')
-    const wasConsole = current.roles.includes('CONSOLE')
-    const wasCreateGroup = current.roles.includes('CREATE_GROUP')
-    const wasCreateAgent = current.roles.includes('CREATE_AGENT')
-    const isAdmin = form.value.isAdmin
-
     await usersStore.updateUser(user.id, {
       name: form.value.name,
       suspended: form.value.suspended,
       verified: form.value.verified,
     })
-
-    if (wasAdmin && !isAdmin) {
-      await usersStore.revokeRole(user.id, 'ADMIN')
-    } else if (!wasAdmin && isAdmin) {
-      await usersStore.grantRole(user.id, 'ADMIN')
-    }
-
-    // ADMIN implies all three bits, so the explicit grants only matter once
-    // the final state is not admin. Syncing them when the final state is
-    // admin would grant roles that are already implied.
-    if (!isAdmin) {
-      if (form.value.canConsole && !wasConsole) {
-        await usersStore.grantRole(user.id, 'CONSOLE')
-      } else if (!form.value.canConsole && wasConsole) {
-        await usersStore.revokeRole(user.id, 'CONSOLE')
-      }
-      if (form.value.canCreateGroup && !wasCreateGroup) {
-        await usersStore.grantRole(user.id, 'CREATE_GROUP')
-      } else if (!form.value.canCreateGroup && wasCreateGroup) {
-        await usersStore.revokeRole(user.id, 'CREATE_GROUP')
-      }
-      if (form.value.canCreateAgent && !wasCreateAgent) {
-        await usersStore.grantRole(user.id, 'CREATE_AGENT')
-      } else if (!form.value.canCreateAgent && wasCreateAgent) {
-        await usersStore.revokeRole(user.id, 'CREATE_AGENT')
-      }
-    }
+    await syncRoles(user.id, baselinesFor(user))
 
     toast.success(t('User updated.'))
     emit('update:modelValue', false)

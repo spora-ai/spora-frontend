@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import type { RouteRecordRaw } from 'vue-router'
+import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
@@ -162,30 +162,19 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to) => {
-  const auth = useAuthStore()
-  const config = useRuntimeConfigStore()
-  const groups = useGroupsStore()
-  const agents = useAgentStore()
+type AuthStore = ReturnType<typeof useAuthStore>
+type GroupsStore = ReturnType<typeof useGroupsStore>
+type AgentStore = ReturnType<typeof useAgentStore>
 
-  // Both stores self-dedupe concurrent init() calls; the page-reload
-  // guarantee comes from the browser recreating the JS heap on reload.
-  const inits: Array<Promise<void>> = []
-  if (!auth.initialized) {
-    inits.push(auth.init())
-  }
-  if (!config.initialized) {
-    inits.push(config.init())
-  }
-  await Promise.all(inits)
-
+function markStaleCaches(auth: AuthStore, groups: GroupsStore, agents: AgentStore): void {
   // Each per-user store carries a `servedUserId` fingerprint. When the
   // auth user drifts away from it (or signs out) the cache must drop —
   // otherwise an admin's cached list leaks to a non-admin who signs in
   // next (groups / agents) or the dashboard short-circuits its fetch
   // and renders the previous user's view. The check fires *before* the
   // pre-fetch gates below so `length === 0` predicate trips cleanly.
-  const authDriftedOrSignedOut =
+  // The drift check must run before markStale(), which resets servedUserId.
+  const drifted =
     auth.user === null ||
     (groups.servedUserId !== null && groups.servedUserId !== auth.user.id) ||
     (agents.servedUserId !== null && agents.servedUserId !== auth.user.id)
@@ -196,10 +185,12 @@ router.beforeEach(async (to) => {
   if (auth.user === null || (agents.servedUserId !== null && agents.servedUserId !== auth.user.id)) {
     agents.markStale()
   }
-  if (authDriftedOrSignedOut) {
+  if (drifted) {
     markDashboardStale()
   }
+}
 
+function prefetchGroups(auth: AuthStore, groups: GroupsStore): void {
   // Pre-fetch the groups list once auth is known so downstream UIs
   // (CreateAgentDialog owner step, GroupLayout, AgentsPage transfer dropdown)
   // don't show an empty spinner on first interaction. We only fire for
@@ -218,14 +209,12 @@ router.beforeEach(async (to) => {
       // navigates somewhere that retries.
     })
   }
+}
 
+function guardTarget(to: RouteLocationNormalized, auth: AuthStore): { name: string } | undefined {
   if (to.name === 'no-access') {
-    if (auth.user === null) {
-      return { name: 'login' }
-    }
-    return
+    return auth.user === null ? { name: 'login' } : undefined
   }
-
   // Console gate (UX half only): a signed-in user without console access
   // lands on the dedicated no-access page instead of rendering an empty
   // console and retrying every API call into 403s. The server middleware
@@ -236,14 +225,35 @@ router.beforeEach(async (to) => {
   if (auth.user !== null && !auth.canAccessConsole && to.name !== 'verify-email') {
     return { name: 'no-access' }
   }
-
   if (to.meta.requiresAuth && !auth.user) {
     return { name: 'login' }
   }
-
   if (to.meta.requiresGuest && auth.user) {
     return { name: 'dashboard' }
   }
+  return undefined
+}
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  const config = useRuntimeConfigStore()
+  const groups = useGroupsStore()
+  const agents = useAgentStore()
+
+  // Both stores self-dedupe concurrent init() calls; the page-reload
+  // guarantee comes from the browser recreating the JS heap on reload.
+  const inits: Array<Promise<void>> = []
+  if (!auth.initialized) {
+    inits.push(auth.init())
+  }
+  if (!config.initialized) {
+    inits.push(config.init())
+  }
+  await Promise.all(inits)
+
+  markStaleCaches(auth, groups, agents)
+  prefetchGroups(auth, groups)
+  return guardTarget(to, auth)
 })
 
 export default router
