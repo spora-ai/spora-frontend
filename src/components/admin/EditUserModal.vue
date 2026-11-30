@@ -55,44 +55,33 @@ watch(() => props.user, (user) => {
   }
 }, { immediate: true })
 
-interface RoleBaselines {
-  wasAdmin: boolean
-  wasConsole: boolean
-  wasCreateGroup: boolean
-  wasCreateAgent: boolean
+function hasRole(userId: number, role: string, fallback: User): boolean {
+  // Read the live store entry, which already includes grants accepted by an
+  // earlier partially failed save; the props snapshot is the user from when
+  // the dialog opened and would miss a revoke on retry.
+  const current = usersStore.users.find((u) => u.id === userId) ?? fallback
+  if (role === 'ADMIN') return current.is_admin === true || current.roles.includes('ADMIN')
+  return current.roles.includes(role)
 }
 
-function baselinesFor(user: User): RoleBaselines {
-  // Baselines come from the live store entry, which already includes grants
-  // accepted by an earlier partially failed save; the props snapshot is the
-  // user from when the dialog opened and would miss a revoke on retry.
-  const current = usersStore.users.find((u) => u.id === user.id) ?? user
-  return {
-    wasAdmin: current.is_admin === true || current.roles.includes('ADMIN'),
-    wasConsole: current.roles.includes('CONSOLE'),
-    wasCreateGroup: current.roles.includes('CREATE_GROUP'),
-    wasCreateAgent: current.roles.includes('CREATE_AGENT'),
-  }
-}
-
-async function syncRole(userId: number, role: string, was: boolean, is: boolean): Promise<void> {
-  if (was && !is) {
-    await usersStore.revokeRole(userId, role)
-  } else if (!was && is) {
+async function applyRoleChange(userId: number, role: string, desired: boolean, fallback: User): Promise<void> {
+  if (desired && !hasRole(userId, role, fallback)) {
     await usersStore.grantRole(userId, role)
+  } else if (!desired && hasRole(userId, role, fallback)) {
+    await usersStore.revokeRole(userId, role)
   }
 }
 
-async function syncRoles(userId: number, was: RoleBaselines): Promise<void> {
+async function syncRoles(user: User): Promise<void> {
   const isAdmin = form.value.isAdmin
-  await syncRole(userId, 'ADMIN', was.wasAdmin, isAdmin)
+  await applyRoleChange(user.id, 'ADMIN', isAdmin, user)
   // ADMIN implies all three bits, so the explicit grants only matter once the
   // final state is not admin. Syncing them when the final state is admin
   // would grant roles that are already implied.
   if (!isAdmin) {
-    await syncRole(userId, 'CONSOLE', was.wasConsole, form.value.canConsole)
-    await syncRole(userId, 'CREATE_GROUP', was.wasCreateGroup, form.value.canCreateGroup)
-    await syncRole(userId, 'CREATE_AGENT', was.wasCreateAgent, form.value.canCreateAgent)
+    await applyRoleChange(user.id, 'CONSOLE', form.value.canConsole, user)
+    await applyRoleChange(user.id, 'CREATE_GROUP', form.value.canCreateGroup, user)
+    await applyRoleChange(user.id, 'CREATE_AGENT', form.value.canCreateAgent, user)
   }
 }
 
@@ -107,7 +96,7 @@ async function save(): Promise<void> {
       suspended: form.value.suspended,
       verified: form.value.verified,
     })
-    await syncRoles(user.id, baselinesFor(user))
+    await syncRoles(user)
 
     toast.success(t('User updated.'))
     emit('update:modelValue', false)
