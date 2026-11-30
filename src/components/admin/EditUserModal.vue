@@ -76,8 +76,15 @@ async function revokeRoleIfPresent(userId: number, role: string, fallback: User)
   }
 }
 
-async function syncRoles(user: User): Promise<void> {
-  if (form.value.isAdmin) {
+interface RoleSnapshot {
+  isAdmin: boolean
+  canConsole: boolean
+  canCreateGroup: boolean
+  canCreateAgent: boolean
+}
+
+async function syncRoles(user: User, snapshot: RoleSnapshot): Promise<void> {
+  if (snapshot.isAdmin) {
     await grantRoleIfMissing(user.id, 'ADMIN', user)
   } else {
     await revokeRoleIfPresent(user.id, 'ADMIN', user)
@@ -85,16 +92,24 @@ async function syncRoles(user: User): Promise<void> {
   // ADMIN implies all three bits, so the explicit grants only matter once the
   // final state is not admin. Syncing them when the final state is admin
   // would grant roles that are already implied.
-  if (!form.value.isAdmin) {
-    await (form.value.canConsole ? grantRoleIfMissing(user.id, 'CONSOLE', user) : revokeRoleIfPresent(user.id, 'CONSOLE', user))
-    await (form.value.canCreateGroup ? grantRoleIfMissing(user.id, 'CREATE_GROUP', user) : revokeRoleIfPresent(user.id, 'CREATE_GROUP', user))
-    await (form.value.canCreateAgent ? grantRoleIfMissing(user.id, 'CREATE_AGENT', user) : revokeRoleIfPresent(user.id, 'CREATE_AGENT', user))
+  if (!snapshot.isAdmin) {
+    await (snapshot.canConsole ? grantRoleIfMissing(user.id, 'CONSOLE', user) : revokeRoleIfPresent(user.id, 'CONSOLE', user))
+    await (snapshot.canCreateGroup ? grantRoleIfMissing(user.id, 'CREATE_GROUP', user) : revokeRoleIfPresent(user.id, 'CREATE_GROUP', user))
+    await (snapshot.canCreateAgent ? grantRoleIfMissing(user.id, 'CREATE_AGENT', user) : revokeRoleIfPresent(user.id, 'CREATE_AGENT', user))
   }
 }
 
 async function save(): Promise<void> {
   const user = props.user
   if (!user) return
+  // Capture the submitted choices before the first await: syncRoles runs after
+  // sequential requests, and the toggles stay editable until saving finishes.
+  const snapshot: RoleSnapshot = {
+    isAdmin: form.value.isAdmin,
+    canConsole: form.value.canConsole,
+    canCreateGroup: form.value.canCreateGroup,
+    canCreateAgent: form.value.canCreateAgent,
+  }
   saving.value = true
   editError.value = null
   try {
@@ -103,7 +118,7 @@ async function save(): Promise<void> {
       suspended: form.value.suspended,
       verified: form.value.verified,
     })
-    await syncRoles(user)
+    await syncRoles(user, snapshot)
 
     toast.success(t('User updated.'))
     emit('update:modelValue', false)
@@ -159,6 +174,7 @@ async function save(): Promise<void> {
       <div class="flex items-start gap-3">
         <input
           id="edit-console"
+          :disabled="saving"
           v-model="form.canConsole"
           type="checkbox"
           class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
@@ -176,6 +192,7 @@ async function save(): Promise<void> {
       <div class="flex items-start gap-3">
         <input
           id="edit-create-group"
+          :disabled="saving"
           v-model="form.canCreateGroup"
           type="checkbox"
           class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
@@ -193,6 +210,7 @@ async function save(): Promise<void> {
       <div class="flex items-start gap-3">
         <input
           id="edit-create-agent"
+          :disabled="saving"
           v-model="form.canCreateAgent"
           type="checkbox"
           class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
