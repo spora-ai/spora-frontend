@@ -67,6 +67,27 @@ export default defineConfig({
     include: ['tests/**/*.spec.{ts,tsx}'],
     exclude: ['tests/e2e/**'],
     setupFiles: ['tests/setup.ts'],
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          // happy-dom 21 disables CSS file loading by default (the SSRF
+          // hardening in v21.0.0) and reports the blocked load as an
+          // `error` event dispatched *synchronously* from `appendChild`.
+          //
+          // `injectPluginStylesheet` treats that error as "the plugin has no
+          // stylesheet" and removes the `<link>` again — correct in a
+          // browser, where a 404 arrives asynchronously and the link lives
+          // until then. Under the test environment the removal therefore
+          // happened before the assertion, and the plugin-stylesheet tests
+          // failed on a link that was never missing.
+          //
+          // Reporting the blocked load as a success keeps the `<link>` in the
+          // document, which is the state a real browser is in while the
+          // stylesheet is still loading.
+          handleDisabledFileLoadingAsSuccess: true,
+        },
+      },
+    },
     coverage: {
       provider: 'v8',
       reporter: ['lcov', 'text'],
