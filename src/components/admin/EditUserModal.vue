@@ -56,30 +56,31 @@ watch(() => props.user, (user) => {
 }, { immediate: true })
 
 async function save(): Promise<void> {
-  if (!props.user) return
+  const user = props.user
+  if (!user) return
   saving.value = true
   editError.value = null
   try {
     // Baselines come from the live store entry, which already includes grants
-    // accepted by an earlier partially failed save; props.user is the snapshot
-    // from when the dialog opened and would miss a revoke on retry.
-    const current = usersStore.users.find((u) => u.id === props.user.id) ?? props.user
+    // accepted by an earlier partially failed save; the props snapshot is the
+    // user from when the dialog opened and would miss a revoke on retry.
+    const current = usersStore.users.find((u) => u.id === user.id) ?? user
     const wasAdmin = current.is_admin === true || current.roles.includes('ADMIN')
     const wasConsole = current.roles.includes('CONSOLE')
     const wasCreateGroup = current.roles.includes('CREATE_GROUP')
     const wasCreateAgent = current.roles.includes('CREATE_AGENT')
     const isAdmin = form.value.isAdmin
 
-    await usersStore.updateUser(props.user.id, {
+    await usersStore.updateUser(user.id, {
       name: form.value.name,
       suspended: form.value.suspended,
       verified: form.value.verified,
     })
 
     if (wasAdmin && !isAdmin) {
-      await usersStore.revokeRole(props.user.id, 'ADMIN')
+      await usersStore.revokeRole(user.id, 'ADMIN')
     } else if (!wasAdmin && isAdmin) {
-      await usersStore.grantRole(props.user.id, 'ADMIN')
+      await usersStore.grantRole(user.id, 'ADMIN')
     }
 
     // ADMIN implies all three bits, so the explicit grants only matter once
@@ -87,19 +88,19 @@ async function save(): Promise<void> {
     // admin would grant roles that are already implied.
     if (!isAdmin) {
       if (form.value.canConsole && !wasConsole) {
-        await usersStore.grantRole(props.user.id, 'CONSOLE')
+        await usersStore.grantRole(user.id, 'CONSOLE')
       } else if (!form.value.canConsole && wasConsole) {
-        await usersStore.revokeRole(props.user.id, 'CONSOLE')
+        await usersStore.revokeRole(user.id, 'CONSOLE')
       }
       if (form.value.canCreateGroup && !wasCreateGroup) {
-        await usersStore.grantRole(props.user.id, 'CREATE_GROUP')
+        await usersStore.grantRole(user.id, 'CREATE_GROUP')
       } else if (!form.value.canCreateGroup && wasCreateGroup) {
-        await usersStore.revokeRole(props.user.id, 'CREATE_GROUP')
+        await usersStore.revokeRole(user.id, 'CREATE_GROUP')
       }
       if (form.value.canCreateAgent && !wasCreateAgent) {
-        await usersStore.grantRole(props.user.id, 'CREATE_AGENT')
+        await usersStore.grantRole(user.id, 'CREATE_AGENT')
       } else if (!form.value.canCreateAgent && wasCreateAgent) {
-        await usersStore.revokeRole(props.user.id, 'CREATE_AGENT')
+        await usersStore.revokeRole(user.id, 'CREATE_AGENT')
       }
     }
 
