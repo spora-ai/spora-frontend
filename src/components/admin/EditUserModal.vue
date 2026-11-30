@@ -60,10 +60,14 @@ async function save(): Promise<void> {
   saving.value = true
   editError.value = null
   try {
-    const wasAdmin = props.user.is_admin === true || props.user.roles.includes('ADMIN')
-    const wasConsole = props.user.roles.includes('CONSOLE')
-    const wasCreateGroup = props.user.roles.includes('CREATE_GROUP')
-    const wasCreateAgent = props.user.roles.includes('CREATE_AGENT')
+    // Baselines come from the live store entry, which already includes grants
+    // accepted by an earlier partially failed save; props.user is the snapshot
+    // from when the dialog opened and would miss a revoke on retry.
+    const current = usersStore.users.find((u) => u.id === props.user.id) ?? props.user
+    const wasAdmin = current.is_admin === true || current.roles.includes('ADMIN')
+    const wasConsole = current.roles.includes('CONSOLE')
+    const wasCreateGroup = current.roles.includes('CREATE_GROUP')
+    const wasCreateAgent = current.roles.includes('CREATE_AGENT')
     const isAdmin = form.value.isAdmin
 
     await usersStore.updateUser(props.user.id, {

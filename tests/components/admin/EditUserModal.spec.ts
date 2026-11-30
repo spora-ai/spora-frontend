@@ -12,8 +12,15 @@ const propsMock: { user: User; modelValue: boolean } = {
   modelValue: true,
 }
 
+const storeUsers: User[] = []
+
 vi.mock('@/stores/users', () => ({
-  useUsersStore: () => ({ updateUser: updateMock, grantRole: grantMock, revokeRole: revokeMock }),
+  useUsersStore: () => ({
+    users: storeUsers,
+    updateUser: updateMock,
+    grantRole: grantMock,
+    revokeRole: revokeMock,
+  }),
 }))
 
 const ModalStub = {
@@ -40,6 +47,7 @@ beforeEach(() => {
   revokeMock.mockResolvedValue(undefined)
   propsMock.user = { id: 1, email: 'a@b.com', username: 'a', name: 'A', is_admin: false, roles: ['USER'], verified: true }
   propsMock.modelValue = true
+  storeUsers.splice(0, storeUsers.length)
 })
 
 describe('EditUserModal', () => {
@@ -100,6 +108,39 @@ describe('EditUserModal', () => {
     expect((box.element as HTMLInputElement).checked).toBe(true)
     await box.setValue(false)
     const saveButton = wrapper.findAll('button').find((b) => b.text().toLowerCase().includes('save changes'))
+    await saveButton!.trigger('click')
+    await flushPromises()
+    expect(revokeMock).toHaveBeenCalledWith(1, 'CONSOLE')
+  })
+
+  it('revokes a role granted by an earlier partial save on retry (stale props baseline)', async () => {
+    const wrapper = mount(EditUserModal, {
+      props: propsMock,
+      global: { stubs: { Modal: ModalStub } },
+    })
+    // First save: grant CONSOLE, then fail on CREATE_GROUP so the modal stays open.
+    await wrapper.find('#edit-console').setValue(true)
+    await wrapper.find('#edit-create-group').setValue(true)
+    grantMock.mockImplementation(async (_id: number, role: string) => {
+      if (role === 'CONSOLE') {
+        storeUsers.push({ ...propsMock.user, roles: ['CONSOLE'] })
+      }
+      if (role === 'CREATE_GROUP') {
+        throw new Error('grant failed')
+      }
+    })
+    const saveButton = wrapper.findAll('button').find((b) => b.text().toLowerCase().includes('save changes'))
+    await saveButton!.trigger('click')
+    await flushPromises()
+    expect(grantMock).toHaveBeenCalledWith(1, 'CONSOLE')
+    expect(wrapper.text()).toContain('Failed to update user.')
+    // Retry with Console cleared: baseline must come from the store entry, not props.
+    grantMock.mockReset()
+    grantMock.mockResolvedValue(undefined)
+    revokeMock.mockReset()
+    revokeMock.mockResolvedValue(undefined)
+    await wrapper.find('#edit-console').setValue(false)
+    await wrapper.find('#edit-create-group').setValue(false)
     await saveButton!.trigger('click')
     await flushPromises()
     expect(revokeMock).toHaveBeenCalledWith(1, 'CONSOLE')
