@@ -64,24 +64,31 @@ function hasRole(userId: number, role: string, fallback: User): boolean {
   return current.roles.includes(role)
 }
 
-async function applyRoleChange(userId: number, role: string, desired: boolean, fallback: User): Promise<void> {
-  if (desired && !hasRole(userId, role, fallback)) {
+async function grantRoleIfMissing(userId: number, role: string, fallback: User): Promise<void> {
+  if (!hasRole(userId, role, fallback)) {
     await usersStore.grantRole(userId, role)
-  } else if (!desired && hasRole(userId, role, fallback)) {
+  }
+}
+
+async function revokeRoleIfPresent(userId: number, role: string, fallback: User): Promise<void> {
+  if (hasRole(userId, role, fallback)) {
     await usersStore.revokeRole(userId, role)
   }
 }
 
 async function syncRoles(user: User): Promise<void> {
-  const isAdmin = form.value.isAdmin
-  await applyRoleChange(user.id, 'ADMIN', isAdmin, user)
+  if (form.value.isAdmin) {
+    await grantRoleIfMissing(user.id, 'ADMIN', user)
+  } else {
+    await revokeRoleIfPresent(user.id, 'ADMIN', user)
+  }
   // ADMIN implies all three bits, so the explicit grants only matter once the
   // final state is not admin. Syncing them when the final state is admin
   // would grant roles that are already implied.
-  if (!isAdmin) {
-    await applyRoleChange(user.id, 'CONSOLE', form.value.canConsole, user)
-    await applyRoleChange(user.id, 'CREATE_GROUP', form.value.canCreateGroup, user)
-    await applyRoleChange(user.id, 'CREATE_AGENT', form.value.canCreateAgent, user)
+  if (!form.value.isAdmin) {
+    await (form.value.canConsole ? grantRoleIfMissing(user.id, 'CONSOLE', user) : revokeRoleIfPresent(user.id, 'CONSOLE', user))
+    await (form.value.canCreateGroup ? grantRoleIfMissing(user.id, 'CREATE_GROUP', user) : revokeRoleIfPresent(user.id, 'CREATE_GROUP', user))
+    await (form.value.canCreateAgent ? grantRoleIfMissing(user.id, 'CREATE_AGENT', user) : revokeRoleIfPresent(user.id, 'CREATE_AGENT', user))
   }
 }
 
