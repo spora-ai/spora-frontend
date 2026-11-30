@@ -26,10 +26,20 @@ vi.mock('@/stores/agent', () => ({
   useAgentStore: () => mockAgentStore,
 }))
 
-const authState: { user: { id: number } | null } = { user: null }
+const authState: { user: { id: number; is_admin?: boolean; roles?: string[] } | null } = { user: null }
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: authState.user }),
+  useAuthStore: () => ({
+    get user() { return authState.user },
+    get canCreateAgent() {
+      return authState.user !== null
+        && (authState.user.is_admin === true || (authState.user.roles ?? []).includes('CREATE_AGENT'))
+    },
+  }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true }),
 }))
 
 const createDialogMock = { open: vi.fn() }
@@ -268,6 +278,7 @@ describe('AgentSidebar', () => {
   })
 
   it('clicking the New Agent (+) button opens the create dialog', async () => {
+    authState.user = { id: 7, is_admin: false, roles: ['CREATE_AGENT'] }
     const wrapper = mount(AgentSidebar, {
       props: { agentId: 0 },
       global: { stubs: { Icon: true, Avatar: true } },

@@ -79,6 +79,13 @@ export interface ApiConfig {
    */
   allow_group_creation: boolean
   /**
+   * Server-controlled gate for `POST /api/v1/agents`. Mirrors
+   * `SPORA_ALLOW_AGENT_CREATION` and mirrors `allow_group_creation`. Optional
+   * so the SPA runs against a backend that predates the key: absent means
+   * "open", matching the fail-open default below.
+   */
+  allow_agent_creation?: boolean
+  /**
    * Server-controlled gate for the Web UI plugin install / uninstall / update
    * endpoints. Mirrors `SPORA_PLUGIN_INSTALL_ENABLED`. Read at runtime via
    * `GET /api/v1/config`; never from a build-time env var.

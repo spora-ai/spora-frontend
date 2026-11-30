@@ -9,13 +9,29 @@
  *   2. "+ New agent" → `useCreateAgentDialogStore().open('choice')`, which
  *      surfaces the unified create-agent picker rendered once at the app root.
  */
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDashboardData } from '@/composables/useDashboardData'
 import { useCreateAgentDialogStore } from '@/stores/createAgentDialog'
+import { useAuthStore } from '@/stores/auth'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 
 const { agents, isRefreshing, refresh } = useDashboardData()
 const createDialog = useCreateAgentDialogStore()
+const auth = useAuthStore()
+const runtimeConfig = useRuntimeConfigStore()
 const { t } = useI18n()
+
+const isAdmin = computed(() => auth.user?.is_admin === true)
+
+/**
+ * New-agent affordance: visible when the per-user `canCreateAgent`
+ * derivation holds and the global switch is on (admins keep it even with
+ * the global switch off). The server enforces both gates independently.
+ */
+const canCreateAgent = computed<boolean>(
+  () => auth.canCreateAgent === true && (isAdmin.value || runtimeConfig.allowAgentCreation === true),
+)
 
 function onRefresh(): void {
   void refresh()
@@ -61,6 +77,7 @@ function onNewAgent(): void {
         {{ isRefreshing ? t('Refreshing…') : t('Refresh') }}
       </button>
       <button
+        v-if="canCreateAgent"
         type="button"
         class="new-agent-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
         @click="onNewAgent"

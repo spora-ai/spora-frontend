@@ -22,9 +22,18 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toastMocks,
 }))
 
-const authUserMock = { id: 1, is_admin: false }
+const authUserMock: { id: number; is_admin: boolean; roles: string[] } = { id: 1, is_admin: false, roles: ['CREATE_AGENT'] }
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: authUserMock }),
+  useAuthStore: () => ({
+    get user() { return authUserMock },
+    get canCreateAgent() {
+      return authUserMock.is_admin === true || authUserMock.roles.includes('CREATE_AGENT')
+    },
+  }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true }),
 }))
 
 const confirmMock = vi.fn().mockResolvedValue(true)
@@ -156,6 +165,8 @@ import GroupOverviewPage from '@/pages/groups/GroupOverviewPage.vue'
 
 describe('GroupOverviewPage', () => {
   beforeEach(() => {
+    authUserMock.is_admin = false
+    authUserMock.roles = ['CREATE_AGENT']
     setActivePinia(createPinia())
     Object.assign(detailStoreMock, freshDetail())
     routerPush.mockReset()

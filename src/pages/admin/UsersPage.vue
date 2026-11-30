@@ -90,20 +90,24 @@ function openEdit(user: User): void {
 
 const togglingRole = ref<number | null>(null)
 
-async function toggleAdminRole(user: User): Promise<void> {
-  const isAdmin = user.roles.includes('ADMIN')
+async function toggleRole(user: User, role: string): Promise<void> {
+  const hasRole = user.roles.includes(role)
   togglingRole.value = user.id
   try {
-    if (isAdmin) {
-      await usersStore.revokeRole(user.id, 'ADMIN')
+    if (hasRole) {
+      await usersStore.revokeRole(user.id, role)
     } else {
-      await usersStore.grantRole(user.id, 'ADMIN')
+      await usersStore.grantRole(user.id, role)
     }
   } catch (e) {
     toast.error(e instanceof ApiError ? e.message : t('Failed to update role.'))
   } finally {
     togglingRole.value = null
   }
+}
+
+async function toggleAdminRole(user: User): Promise<void> {
+  await toggleRole(user, 'ADMIN')
 }
 
 // Verified toggling
@@ -215,8 +219,20 @@ function isOwnAccount(user: User): boolean {
                   v-if="user.roles.includes('ADMIN')"
                   class="inline-flex items-center rounded-full bg-primary/10 text-primary text-xs font-medium px-2 py-0.5"
                 >{{ t('Admin') }}</span>
+                <span
+                  v-if="user.roles.includes('CONSOLE')"
+                  class="inline-flex items-center rounded-full bg-primary/10 text-primary text-xs font-medium px-2 py-0.5"
+                >{{ t('Console') }}</span>
+                <span
+                  v-if="user.roles.includes('CREATE_GROUP')"
+                  class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5"
+                >{{ t('Create group') }}</span>
+                <span
+                  v-if="user.roles.includes('CREATE_AGENT')"
+                  class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5"
+                >{{ t('Create agent') }}</span>
                 <template
-                  v-for="role in user.roles.filter(r => r !== 'ADMIN' && r !== 'SUSPENDED')"
+                  v-for="role in user.roles.filter(r => r !== 'ADMIN' && r !== 'SUSPENDED' && r !== 'CONSOLE' && r !== 'CREATE_GROUP' && r !== 'CREATE_AGENT')"
                   :key="role"
                 >
                   <span class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5">
@@ -265,6 +281,63 @@ function isOwnAccount(user: User): boolean {
                 >
                   <Icon
                     v-if="user.roles.includes('ADMIN')"
+                    name="shield-check"
+                    class="h-4 w-4"
+                  />
+                  <Icon
+                    v-else
+                    name="user-plus"
+                    class="h-4 w-4"
+                  />
+                </button>
+
+                <button
+                  @click="toggleRole(user, 'CONSOLE')"
+                  :disabled="togglingRole === user.id || isOwnAccount(user)"
+                  :title="isOwnAccount(user) ? t('Cannot change your own console role') : user.roles.includes('CONSOLE') ? t('Revoke Console') : t('Grant Console')"
+                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  type="button"
+                >
+                  <Icon
+                    v-if="user.roles.includes('CONSOLE')"
+                    name="shield-check"
+                    class="h-4 w-4"
+                  />
+                  <Icon
+                    v-else
+                    name="user-plus"
+                    class="h-4 w-4"
+                  />
+                </button>
+
+                <button
+                  @click="toggleRole(user, 'CREATE_GROUP')"
+                  :disabled="togglingRole === user.id || isOwnAccount(user)"
+                  :title="isOwnAccount(user) ? t('Cannot change your own create-group role') : user.roles.includes('CREATE_GROUP') ? t('Revoke Create group') : t('Grant Create group')"
+                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  type="button"
+                >
+                  <Icon
+                    v-if="user.roles.includes('CREATE_GROUP')"
+                    name="shield-check"
+                    class="h-4 w-4"
+                  />
+                  <Icon
+                    v-else
+                    name="user-plus"
+                    class="h-4 w-4"
+                  />
+                </button>
+
+                <button
+                  @click="toggleRole(user, 'CREATE_AGENT')"
+                  :disabled="togglingRole === user.id || isOwnAccount(user)"
+                  :title="isOwnAccount(user) ? t('Cannot change your own create-agent role') : user.roles.includes('CREATE_AGENT') ? t('Revoke Create agent') : t('Grant Create agent')"
+                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  type="button"
+                >
+                  <Icon
+                    v-if="user.roles.includes('CREATE_AGENT')"
                     name="shield-check"
                     class="h-4 w-4"
                   />

@@ -28,12 +28,32 @@ vi.mock('@/stores/createAgentDialog', () => ({
   }),
 }))
 
+const authUserRef = ref<{ id: number; is_admin: boolean; roles: string[] } | null>(null)
+const runtimeAllowAgentCreation = ref(true)
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    get user() { return authUserRef.value },
+    get canCreateAgent() {
+      return authUserRef.value !== null
+        && (authUserRef.value.is_admin === true || authUserRef.value.roles.includes('CREATE_AGENT'))
+    },
+  }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({
+    get allowAgentCreation() { return runtimeAllowAgentCreation.value },
+  }),
+}))
+
 describe('DashboardHeader', () => {
   beforeEach(() => {
     refreshMock.mockClear()
     openMock.mockClear()
     agentsRef.value = []
     isRefreshingRef.value = false
+    authUserRef.value = { id: 1, is_admin: false, roles: ['CREATE_AGENT'] }
+    runtimeAllowAgentCreation.value = true
   })
 
   it('renders the Agents title', () => {
@@ -78,5 +98,18 @@ describe('DashboardHeader', () => {
     await wrapper.find('.new-agent-btn').trigger('click')
     expect(openMock).toHaveBeenCalledTimes(1)
     expect(openMock).toHaveBeenCalledWith('choice')
+  })
+
+  it('hides "New agent" when the global allow-agent-creation flag is off', async () => {
+    runtimeAllowAgentCreation.value = false
+    const wrapper = mount(DashboardHeader)
+    expect(wrapper.find('.new-agent-btn').exists()).toBe(false)
+  })
+
+  it('hides "New agent" when the user lacks the CREATE_AGENT role', async () => {
+    authUserRef.value = { id: 1, is_admin: false, roles: [] }
+    runtimeAllowAgentCreation.value = true
+    const wrapper = mount(DashboardHeader)
+    expect(wrapper.find('.new-agent-btn').exists()).toBe(false)
   })
 })

@@ -34,6 +34,10 @@ vi.mock('@/stores/auth', () => ({
     get user() { return authUser.value },
     get csrfToken() { return null },
     get initialized() { return true },
+    get canCreateGroup() {
+      return authUser.value !== null
+        && (authUser.value.is_admin === true || authUser.value.roles.includes('CREATE_GROUP'))
+    },
   }),
 }))
 
@@ -185,7 +189,7 @@ describe('MyGroupsPage', () => {
   })
 
   it('shows the Create-group button for non-admins when allowGroupCreation is true', async () => {
-    authUser.value = { id: 1, email: 'user@spora.local', roles: ['USER'], is_admin: false }
+    authUser.value = { id: 1, email: 'user@spora.local', roles: ['USER', 'CREATE_GROUP'], is_admin: false }
     runtimeAllowGroupCreation.value = true
     groupsRef.value = []
     const wrapper = mount(MyGroupsPage)
@@ -195,13 +199,22 @@ describe('MyGroupsPage', () => {
   })
 
   it('hides the Create-group button for non-admins when allowGroupCreation is false', async () => {
-    authUser.value = { id: 1, email: 'user@spora.local', roles: ['USER'], is_admin: false }
+    authUser.value = { id: 1, email: 'user@spora.local', roles: ['USER', 'CREATE_GROUP'], is_admin: false }
     runtimeAllowGroupCreation.value = false
     groupsRef.value = []
     const wrapper = mount(MyGroupsPage)
     await flushPromises()
     expect(wrapper.text()).not.toContain('Create group')
     expect(wrapper.text()).not.toContain('Admin overview')
+  })
+
+  it('hides the Create-group button when the user lacks the CREATE_GROUP role, even with the global switch on', async () => {
+    authUser.value = { id: 1, email: 'user@spora.local', roles: ['USER'], is_admin: false }
+    runtimeAllowGroupCreation.value = true
+    groupsRef.value = []
+    const wrapper = mount(MyGroupsPage)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Create group')
   })
 
   it('hides the Create-group button entirely for guests', async () => {

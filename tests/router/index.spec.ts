@@ -23,6 +23,11 @@ const authInit = vi.fn().mockResolvedValue(undefined)
 const authState = {
   initialized: true,
   user: null as { id: number } | null,
+  // Mirrors `canAccessConsole` in the real store: ADMIN/CONSOLE implies
+  // access. Default-true for a bare signed-in fixture keeps the existing
+  // guard tests (which only set an id) on the allowed path; console-gate
+  // tests set it explicitly below.
+  canAccessConsole: true,
   init: authInit,
 }
 
@@ -93,6 +98,7 @@ describe('router/index', () => {
     isRegistrationEnabledMock.mockReset().mockResolvedValue(true)
     authState.initialized = true
     authState.user = null
+    authState.canAccessConsole = true
     configState.initialized = true
     groupsState.servedUserId = null
     groupsState.groups = []
@@ -206,7 +212,7 @@ describe('router/index', () => {
     function getGuard() {
       // beforeEach() was invoked once during module init
       return beforeEachSpy.mock.calls[0][0] as (
-        to: { meta: Record<string, unknown> },
+        to: { meta: Record<string, unknown>; name?: string },
       ) => Promise<unknown>
     }
 
@@ -362,6 +368,38 @@ describe('router/index', () => {
       authState.user = null
       const guard = getGuard()
       const result = await guard({ meta: {} })
+      expect(result).toBeUndefined()
+    })
+
+    it('redirects signed-in users without console access to no-access', async () => {
+      authState.user = { id: 2 }
+      authState.canAccessConsole = false
+      const guard = getGuard()
+      const result = await guard({ meta: { requiresAuth: true }, name: 'dashboard' })
+      expect(result).toEqual({ name: 'no-access' })
+    })
+
+    it('lets signed-in users without console access stay on no-access', async () => {
+      authState.user = { id: 2 }
+      authState.canAccessConsole = false
+      const guard = getGuard()
+      const result = await guard({ meta: {}, name: 'no-access' })
+      expect(result).toBeUndefined()
+    })
+
+    it('sends unauthenticated users away from no-access to login', async () => {
+      authState.user = null
+      authState.canAccessConsole = false
+      const guard = getGuard()
+      const result = await guard({ meta: {}, name: 'no-access' })
+      expect(result).toEqual({ name: 'login' })
+    })
+
+    it('keeps verify-email reachable for signed-in users without console access', async () => {
+      authState.user = { id: 2 }
+      authState.canAccessConsole = false
+      const guard = getGuard()
+      const result = await guard({ meta: {}, name: 'verify-email' })
       expect(result).toBeUndefined()
     })
   })

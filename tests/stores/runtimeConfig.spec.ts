@@ -102,6 +102,35 @@ describe('useRuntimeConfigStore', () => {
     expect(mockApi.get).toHaveBeenCalledTimes(2)
   })
 
+  it('maps allow_agent_creation and fails open when the backend omits it', async () => {
+    mockApi.get.mockResolvedValueOnce({
+      allow_registration: true,
+      allow_group_creation: false,
+      allow_agent_creation: false,
+    })
+    const store = useRuntimeConfigStore()
+    await store.init()
+    expect(store.allowGroupCreation).toBe(false)
+    expect(store.allowAgentCreation).toBe(false)
+
+    setActivePinia(createPinia())
+    mockApi.get.mockResolvedValueOnce({
+      allow_registration: true,
+      allow_group_creation: true,
+    })
+    const fresh = useRuntimeConfigStore()
+    await fresh.init()
+    expect(fresh.allowAgentCreation).toBe(true)
+  })
+
+  it('fails open for allow_agent_creation on API error', async () => {
+    mockApi.get.mockRejectedValueOnce(new Error('network down'))
+    const store = useRuntimeConfigStore()
+    await store.init()
+    expect(store.allowGroupCreation).toBe(true)
+    expect(store.allowAgentCreation).toBe(true)
+  })
+
   it('flagFor maps plugin_install and plugin_catalog to the right ref', async () => {
     mockApi.get.mockResolvedValueOnce({
       allow_registration: true,

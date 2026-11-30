@@ -33,11 +33,23 @@ vi.mock('@/composables/useCommandPalette', () => ({
   }),
 }))
 
-const userRef = ref<{ id: number } | null>(null)
+const userRef = ref<{ id: number; is_admin?: boolean; roles?: string[] } | null>(null)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     get user() { return userRef.value },
+    get canCreateAgent() {
+      return userRef.value !== null
+        && (userRef.value.is_admin === true || (userRef.value.roles ?? []).includes('CREATE_AGENT'))
+    },
+    get canCreateGroup() {
+      return userRef.value !== null
+        && (userRef.value.is_admin === true || (userRef.value.roles ?? []).includes('CREATE_GROUP'))
+    },
   }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true, allowGroupCreation: true }),
 }))
 
 const agentsRef = ref<Array<Record<string, unknown>>>([])
@@ -265,7 +277,7 @@ describe('CommandPalette', () => {
   })
 
   it('empty query renders all 5 sections when stores are populated', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
       makePrincipal({ id: 20, type: 'group', name: 'Operations', group_id: 2 }),
@@ -308,7 +320,7 @@ describe('CommandPalette', () => {
   })
 
   it('typing filters across all sections', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
       makePrincipal({ id: 20, type: 'group', name: 'Operations', group_id: 2 }),
@@ -354,7 +366,7 @@ describe('CommandPalette', () => {
   })
 
   it('focused group is excluded from the "Agents by group" listing', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
       makePrincipal({ id: 20, type: 'group', name: 'Operations', group_id: 2 }),
@@ -376,7 +388,7 @@ describe('CommandPalette', () => {
   })
 
   it('↑/↓ moves selection (verified via aria-selected)', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
       makePrincipal({ id: 20, type: 'group', name: 'Operations', group_id: 2 }),
@@ -415,7 +427,7 @@ describe('CommandPalette', () => {
   })
 
   it('activating a Group item calls router.push with group-overview', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
     ]
@@ -437,7 +449,7 @@ describe('CommandPalette', () => {
   })
 
   it('activating a My Agent item calls router.push with the agent route', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 7, name: 'Mine', principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
     ]
@@ -459,7 +471,7 @@ describe('CommandPalette', () => {
   })
 
   it('activating a Recent chat item calls router.push with the task route', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     tasksRef.value = [makeTask({ id: 42, user_prompt: 'Ship the release' })]
 
     const wrapper = mountPalette()
@@ -479,7 +491,7 @@ describe('CommandPalette', () => {
   })
 
   it('activating "Create new agent" opens the create-agent dialog (no navigation)', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 1, name: 'One', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
     ]
@@ -502,7 +514,7 @@ describe('CommandPalette', () => {
   })
 
   it('activating "Create new group" opens the create-group dialog (no navigation)', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
     ]
@@ -544,7 +556,7 @@ describe('CommandPalette', () => {
   })
 
   it('the header close button closes the palette', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
     ]
@@ -569,7 +581,7 @@ describe('CommandPalette', () => {
   })
 
   it('actions stay searchable when the query is non-empty', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 1, name: 'Mine', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
     ]
@@ -611,7 +623,7 @@ describe('CommandPalette', () => {
   })
 
   it('only personal agents, no groups/tasks → only Actions and My Agents (3)', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 1, name: 'One', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
       makeAgent({ id: 2, name: 'Two', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
@@ -636,7 +648,7 @@ describe('CommandPalette', () => {
   })
 
   it('no-match query → "No matches for …" empty state', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [
       makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 }),
     ]
@@ -660,7 +672,7 @@ describe('CommandPalette', () => {
   })
 
   it('chat rows show the owning agent’s avatar and name', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 1, name: 'Mine', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
       makeAgent({ id: 2, name: 'Eng Bot', principal_id: 10, principal: { id: 10, type: 'group', name: 'Engineering', group_id: 1 } }),
@@ -687,7 +699,7 @@ describe('CommandPalette', () => {
   })
 
   it('chat row falls back to the generic chat icon when the agent isn’t loaded', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     agentsRef.value = [
       makeAgent({ id: 1, name: 'Mine', principal_id: 100, principal: { id: 100, type: 'user', name: 'You', user_id: 99 } }),
     ]
@@ -1529,7 +1541,7 @@ describe('CommandPalette — server search (GET /search)', () => {
   })
 
   it('a failing search with a local match still renders the local rows, not the notice', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 })]
     searchMock.mockRejectedValueOnce(new Error('500'))
 
@@ -1569,7 +1581,7 @@ describe('CommandPalette — server search (GET /search)', () => {
   })
 
   it('a failing search contributes nothing without breaking the local sections', async () => {
-    userRef.value = { id: 99 }
+    userRef.value = { id: 99, is_admin: false, roles: ['CREATE_AGENT', 'CREATE_GROUP'] }
     principalsRef.value = [makePrincipal({ id: 10, type: 'group', name: 'Engineering', group_id: 1 })]
     searchMock.mockRejectedValueOnce(new Error('500'))
 

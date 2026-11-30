@@ -29,6 +29,7 @@ import { useGroupsStore } from '@/stores/groups'
 import { useAuthStore } from '@/stores/auth'
 import { useCreateAgentDialogStore } from '@/stores/createAgentDialog'
 import { useCreateGroupDialogStore } from '@/stores/createGroupDialog'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 import { useDashboardData } from '@/composables/useDashboardData'
 import { useCommandPalette } from '@/composables/useCommandPalette'
 import { useDebounce } from '@/composables/useDebounce'
@@ -75,6 +76,15 @@ const groupsStore = useGroupsStore()
 const authStore = useAuthStore()
 const createAgentDialog = useCreateAgentDialogStore()
 const createGroupDialog = useCreateGroupDialogStore()
+const runtimeConfig = useRuntimeConfigStore()
+
+const isAdmin = computed(() => authStore.user?.is_admin === true)
+const canCreateAgent = computed<boolean>(
+  () => authStore.canCreateAgent === true && (isAdmin.value || runtimeConfig.allowAgentCreation === true),
+)
+const canCreateGroupAction = computed<boolean>(
+  () => authStore.canCreateGroup === true && (isAdmin.value || runtimeConfig.allowGroupCreation === true),
+)
 const dashboard = useDashboardData()
 const { isOpen, close } = useCommandPalette()
 
@@ -185,10 +195,10 @@ const actionHits = computed<PaletteAction[]>(() => {
     // there are user-owned agents to anchor against, create-group when at least
     // one group is loaded so the picker can preselect.
     const items: PaletteAction[] = []
-    if (myAgents.value.length > 0) {
+    if (canCreateAgent.value && myAgents.value.length > 0) {
       items.push({ kind: 'action', id: 'create-agent', label: t('Create new agent'), subLabel: t('Open the create-agent dialog') })
     }
-    if (groupHits.value.length > 0) {
+    if (canCreateGroupAction.value && groupHits.value.length > 0) {
       items.push({ kind: 'action', id: 'create-group', label: t('Create new group'), subLabel: t('Start a new group') })
     }
     return items
@@ -197,10 +207,13 @@ const actionHits = computed<PaletteAction[]>(() => {
   // regardless of the context gates above: "create", "agent", "group" etc.
   // must always land on the action. The dialog store handles the permission
   // check on open().
-  const searchable: PaletteAction[] = [
-    { kind: 'action', id: 'create-agent', label: t('Create new agent'), subLabel: t('Open the create-agent dialog') },
-    { kind: 'action', id: 'create-group', label: t('Create new group'), subLabel: t('Start a new group') },
-  ]
+  const searchable: PaletteAction[] = []
+  if (canCreateAgent.value) {
+    searchable.push({ kind: 'action', id: 'create-agent', label: t('Create new agent'), subLabel: t('Open the create-agent dialog') })
+  }
+  if (canCreateGroupAction.value) {
+    searchable.push({ kind: 'action', id: 'create-group', label: t('Create new group'), subLabel: t('Start a new group') })
+  }
   return searchable.filter((a) =>
     a.label.toLowerCase().includes(needle)
     || (a.subLabel ?? '').toLowerCase().includes(needle),

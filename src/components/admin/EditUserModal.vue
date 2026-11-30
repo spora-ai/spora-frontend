@@ -29,15 +29,25 @@ const editError = ref<string | null>(null)
 const form = ref({
   name: '',
   isAdmin: false,
+  canConsole: false,
+  canCreateGroup: false,
+  canCreateAgent: false,
   suspended: false,
   verified: false,
 })
 
 watch(() => props.user, (user) => {
   if (user) {
+    // Effective access mirrors `canAccessConsole` & friends: ADMIN implies
+    // the three bits, so an admin shows them checked even without the
+    // explicit role grant.
+    const isAdmin = user.is_admin === true || user.roles.includes('ADMIN')
     form.value = {
       name: user.name ?? '',
-      isAdmin: user.roles.includes('ADMIN'),
+      isAdmin,
+      canConsole: isAdmin || user.roles.includes('CONSOLE'),
+      canCreateGroup: isAdmin || user.roles.includes('CREATE_GROUP'),
+      canCreateAgent: isAdmin || user.roles.includes('CREATE_AGENT'),
       suspended: user.roles.includes('SUSPENDED'),
       verified: user.verified,
     }
@@ -50,7 +60,10 @@ async function save(): Promise<void> {
   saving.value = true
   editError.value = null
   try {
-    const wasAdmin = props.user.roles.includes('ADMIN')
+    const wasAdmin = props.user.is_admin === true || props.user.roles.includes('ADMIN')
+    const wasConsole = props.user.roles.includes('CONSOLE')
+    const wasCreateGroup = props.user.roles.includes('CREATE_GROUP')
+    const wasCreateAgent = props.user.roles.includes('CREATE_AGENT')
     const isAdmin = form.value.isAdmin
 
     await usersStore.updateUser(props.user.id, {
@@ -63,6 +76,27 @@ async function save(): Promise<void> {
       await usersStore.revokeRole(props.user.id, 'ADMIN')
     } else if (!wasAdmin && isAdmin) {
       await usersStore.grantRole(props.user.id, 'ADMIN')
+    }
+
+    // ADMIN implies all three bits, so the explicit grants only matter once
+    // the final state is not admin. Syncing them when the final state is
+    // admin would grant roles that are already implied.
+    if (!isAdmin) {
+      if (form.value.canConsole && !wasConsole) {
+        await usersStore.grantRole(props.user.id, 'CONSOLE')
+      } else if (!form.value.canConsole && wasConsole) {
+        await usersStore.revokeRole(props.user.id, 'CONSOLE')
+      }
+      if (form.value.canCreateGroup && !wasCreateGroup) {
+        await usersStore.grantRole(props.user.id, 'CREATE_GROUP')
+      } else if (!form.value.canCreateGroup && wasCreateGroup) {
+        await usersStore.revokeRole(props.user.id, 'CREATE_GROUP')
+      }
+      if (form.value.canCreateAgent && !wasCreateAgent) {
+        await usersStore.grantRole(props.user.id, 'CREATE_AGENT')
+      } else if (!form.value.canCreateAgent && wasCreateAgent) {
+        await usersStore.revokeRole(props.user.id, 'CREATE_AGENT')
+      }
     }
 
     toast.success(t('User updated.'))
@@ -113,6 +147,57 @@ async function save(): Promise<void> {
           >{{ t('Admin') }}</label>
           <p class="text-xs text-muted-foreground">
             {{ t('Full administrative access.') }}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-console"
+          v-model="form.canConsole"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-console"
+            class="text-sm font-medium"
+          >{{ t('Console') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can open the Spora console. Implied by Admin.') }}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-create-group"
+          v-model="form.canCreateGroup"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-create-group"
+            class="text-sm font-medium"
+          >{{ t('Create group') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can create groups. Implied by Admin.') }}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-create-agent"
+          v-model="form.canCreateAgent"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-create-agent"
+            class="text-sm font-medium"
+          >{{ t('Create agent') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can create agents. Implied by Admin.') }}
           </p>
         </div>
       </div>

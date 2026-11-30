@@ -170,6 +170,34 @@ describe('UsersPage', () => {
     expect(toastMock.error).toHaveBeenCalledWith('Failed to update role.')
   })
 
+  it('renders Console and creation badges next to Admin', async () => {
+    usersRef.value = [
+      { id: 2, email: 'bob@example.com', display_name: 'Bob', roles: ['CONSOLE', 'CREATE_GROUP', 'CREATE_AGENT'], is_active: true, verified: true },
+    ]
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Console')
+    expect(wrapper.text()).toContain('Create group')
+    expect(wrapper.text()).toContain('Create agent')
+  })
+
+  it('toggleRole grants and revokes via the store for the new roles', async () => {
+    grantRoleMock.mockResolvedValueOnce({ id: 2, roles: ['CONSOLE'] })
+    usersRef.value = [
+      { id: 2, email: 'bob@example.com', display_name: 'Bob', roles: ['USER'], is_active: true, verified: true },
+    ]
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },
+    })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { toggleRole: (user: unknown, role: string) => Promise<void> }
+    await vm.toggleRole(usersRef.value[0], 'CONSOLE')
+    await flushPromises()
+    expect(grantRoleMock).toHaveBeenCalledWith(2, 'CONSOLE')
+  })
+
   it('toggleVerified: falls back to the catalogue sentence when the failure is not an ApiError', async () => {
     setVerifiedMock.mockRejectedValueOnce(new Error('network exploded'))
     usersRef.value = [

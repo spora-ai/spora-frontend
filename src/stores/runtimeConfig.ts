@@ -44,6 +44,8 @@ function positiveInteger(value: unknown): number | null {
  *   - allow_registration     fails OPEN (registration is safe to attempt)
  *   - allow_group_creation   fails OPEN (UI is just an affordance — the
  *                            server enforces the gate via route middleware)
+ *   - allow_agent_creation   fails OPEN (same, for agents; an older backend
+ *                            that omits the key stays open until it ships)
  *   - plugin_install_enabled fails CLOSED (admin gate; safer default)
  *   - plugin_catalog_enabled fails CLOSED (admin gate; safer default)
  *   - agent_api_enabled      fails CLOSED (the section mints a credential that
@@ -67,6 +69,7 @@ export const useRuntimeConfigStore = defineStore('runtimeConfig', () => {
   // network call resolves.
   const allowRegistration = ref<boolean>(true)
   const allowGroupCreation = ref<boolean>(true)
+  const allowAgentCreation = ref<boolean>(true)
   const pluginInstallEnabled = ref<boolean>(false)
   const pluginCatalogEnabled = ref<boolean>(false)
   const agentApiEnabled = ref<boolean>(false)
@@ -149,6 +152,7 @@ export const useRuntimeConfigStore = defineStore('runtimeConfig', () => {
         const res = await api.get<ApiConfig>('/config')
         allowRegistration.value = !!res.allow_registration
         allowGroupCreation.value = !!res.allow_group_creation
+        allowAgentCreation.value = res.allow_agent_creation === undefined ? true : !!res.allow_agent_creation
         pluginInstallEnabled.value = !!res.plugin_install_enabled
         pluginCatalogEnabled.value = !!res.plugin_catalog_enabled
         agentApiEnabled.value = !!res.agent_api_enabled
@@ -164,6 +168,7 @@ export const useRuntimeConfigStore = defineStore('runtimeConfig', () => {
         // Reset to safe defaults on failure — see header for the asymmetry.
         allowRegistration.value = true
         allowGroupCreation.value = true
+        allowAgentCreation.value = true
         pluginInstallEnabled.value = false
         pluginCatalogEnabled.value = false
         agentApiEnabled.value = false
@@ -200,6 +205,7 @@ export const useRuntimeConfigStore = defineStore('runtimeConfig', () => {
   return {
     allowRegistration,
     allowGroupCreation,
+    allowAgentCreation,
     pluginInstallEnabled,
     pluginCatalogEnabled,
     agentApiEnabled,

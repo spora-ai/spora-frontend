@@ -58,11 +58,19 @@ vi.mock('@/stores/principals', () => ({
   }),
 }))
 
-const authUserRef = ref<{ id: number; email: string; is_admin: boolean } | null>(null)
+const authUserRef = ref<{ id: number; email: string; is_admin: boolean; roles: string[] } | null>(null)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     get user() { return authUserRef.value },
+    get canCreateAgent() {
+      return authUserRef.value !== null
+        && (authUserRef.value.is_admin === true || authUserRef.value.roles.includes('CREATE_AGENT'))
+    },
   }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true }),
 }))
 
 const { apiPostMock } = vi.hoisted(() => ({ apiPostMock: vi.fn() }))
@@ -187,7 +195,7 @@ describe('GroupAgentsPage', () => {
   })
 
   it('principal picker excludes the current group principal and shows groups + caller user', () => {
-    authUserRef.value = { id: 7, email: 'a@x', is_admin: false }
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: [] }
     principalsRef.push(
       { id: 10, type: 'group', name: 'Engineering', group_id: 1 },
       { id: 20, type: 'group', name: 'Ops', group_id: 2 },
@@ -208,6 +216,7 @@ describe('GroupAgentsPage', () => {
   })
 
   it('renders a "+ New agent" header CTA when the group is loaded', () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
     detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
@@ -222,6 +231,7 @@ describe('GroupAgentsPage', () => {
   })
 
   it('clicking the header CTA opens the create-agent dialog with the group principal', async () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
     detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))

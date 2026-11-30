@@ -66,6 +66,14 @@ const router = createRouter({
       component: () => import('@/pages/VerifyEmailPage.vue'),
     },
     guestRoute('/auth/reset-password/:selector', 'reset-password', () => import('@/pages/ResetPasswordPage.vue')),
+    {
+      // No `requiresAuth`: a signed-in user without console access must be
+      // able to reach this page (the guard below sends them here).
+      // Unauthenticated visitors are sent to login by that same guard.
+      path: '/no-access',
+      name: 'no-access',
+      component: () => import('@/pages/NoAccessPage.vue'),
+    },
     authRoute('/', 'dashboard', () => import('@/pages/DashboardPage.vue')),
     authRoute('/account', 'account', () => import('@/pages/AccountPage.vue')),
     authRoute('/agents/:id', 'agent', () => import('@/pages/AgentPage.vue')),
@@ -209,6 +217,24 @@ router.beforeEach(async (to) => {
       // change. A failure here just means a brief empty state until the user
       // navigates somewhere that retries.
     })
+  }
+
+  if (to.name === 'no-access') {
+    if (auth.user === null) {
+      return { name: 'login' }
+    }
+    return
+  }
+
+  // Console gate (UX half only): a signed-in user without console access
+  // lands on the dedicated no-access page instead of rendering an empty
+  // console and retrying every API call into 403s. The server middleware
+  // is the boundary; this check reads the same `canAccessConsole`
+  // derivation `/auth/me` feeds. `verify-email` stays exempt so an
+  // email-change confirmation still works for a signed-in user without
+  // console access.
+  if (auth.user !== null && !auth.canAccessConsole && to.name !== 'verify-email') {
+    return { name: 'no-access' }
   }
 
   if (to.meta.requiresAuth && !auth.user) {
