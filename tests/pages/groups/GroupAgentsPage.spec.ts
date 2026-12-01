@@ -29,7 +29,7 @@ interface DetailMock {
 
 function freshDetail(): DetailMock {
   return {
-    group: { id: 1, name: 'Eng', description: null, principal_id: 10 },
+    group: { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false },
     members: [],
     agents: [],
     toolSettings: [],
@@ -202,7 +202,7 @@ describe('GroupAgentsPage', () => {
       { id: 30, type: 'user', name: 'Caller User', user_id: 7 },
       { id: 40, type: 'user', name: 'Other User', user_id: 99 },
     )
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const labels = internals(wrapper).principalOptions.map((p: { id: number }) => p.id)
     expect(labels).toEqual([20, 30])
@@ -217,7 +217,7 @@ describe('GroupAgentsPage', () => {
 
   it('renders a "+ New agent" header CTA when the group is loaded', () => {
     authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
     expect(cta).toBeTruthy()
@@ -232,7 +232,7 @@ describe('GroupAgentsPage', () => {
 
   it('clicking the header CTA opens the create-agent dialog with the group principal', async () => {
     authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
     expect(cta).toBeTruthy()
