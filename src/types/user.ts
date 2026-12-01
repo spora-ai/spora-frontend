@@ -34,6 +34,7 @@ export interface CreateUserPayload {
 }
 
 export interface UpdateUserPayload {
+  email?: string
   username?: string
   name?: string
   is_admin?: boolean

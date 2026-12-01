@@ -27,6 +27,7 @@ const saving = ref(false)
 const editError = ref<string | null>(null)
 
 const form = ref({
+  email: '',
   name: '',
   isAdmin: false,
   canConsole: false,
@@ -43,6 +44,7 @@ watch(() => props.user, (user) => {
     // explicit role grant.
     const isAdmin = user.is_admin === true || user.roles.includes('ADMIN')
     form.value = {
+      email: user.email,
       name: user.name ?? '',
       isAdmin,
       canConsole: isAdmin || user.roles.includes('CONSOLE'),
@@ -114,6 +116,7 @@ async function save(): Promise<void> {
   editError.value = null
   try {
     await usersStore.updateUser(user.id, {
+      email: form.value.email,
       name: form.value.name,
       suspended: form.value.suspended,
       verified: form.value.verified,
@@ -141,6 +144,18 @@ async function save(): Promise<void> {
       @submit.prevent="save"
       class="flex flex-col gap-4"
     >
+      <div class="flex flex-col gap-1.5">
+        <label
+          for="edit-email"
+          class="text-sm font-medium"
+        >{{ t('Email') }}</label>
+        <input
+          id="edit-email"
+          v-model="form.email"
+          type="email"
+          class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        >
+      </div>
       <div class="flex flex-col gap-1.5">
         <label
           for="edit-name"
