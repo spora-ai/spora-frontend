@@ -86,29 +86,8 @@ function openEdit(user: User): void {
   editingUser.value = user
 }
 
-// Role toggling (admin only)
-
-const togglingRole = ref<number | null>(null)
-
-async function toggleRole(user: User, role: string): Promise<void> {
-  const hasRole = user.roles.includes(role)
-  togglingRole.value = user.id
-  try {
-    if (hasRole) {
-      await usersStore.revokeRole(user.id, role)
-    } else {
-      await usersStore.grantRole(user.id, role)
-    }
-  } catch (e) {
-    toast.error(e instanceof ApiError ? e.message : t('Failed to update role.'))
-  } finally {
-    togglingRole.value = null
-  }
-}
-
-async function toggleAdminRole(user: User): Promise<void> {
-  await toggleRole(user, 'ADMIN')
-}
+// Role changes happen in the edit dialog: the row badges are read-only so
+// growing role sets stay legible instead of adding one shortcut per role.
 
 // Verified toggling
 
@@ -272,82 +251,6 @@ function isOwnAccount(user: User): boolean {
             </td>
             <td class="px-4 py-3">
               <div class="flex items-center gap-1 justify-end">
-                <button
-                  @click="toggleAdminRole(user)"
-                  :disabled="togglingRole === user.id || isOwnAccount(user)"
-                  :title="isOwnAccount(user) ? t('Cannot change your own admin role') : user.roles.includes('ADMIN') ? t('Revoke Admin') : t('Grant Admin')"
-                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                  type="button"
-                >
-                  <Icon
-                    v-if="user.roles.includes('ADMIN')"
-                    name="shield-check"
-                    class="h-4 w-4"
-                  />
-                  <Icon
-                    v-else
-                    name="user-plus"
-                    class="h-4 w-4"
-                  />
-                </button>
-
-                <button
-                  @click="toggleRole(user, 'CONSOLE')"
-                  :disabled="togglingRole === user.id || isOwnAccount(user)"
-                  :title="isOwnAccount(user) ? t('Cannot change your own console role') : user.roles.includes('CONSOLE') ? t('Revoke Console') : t('Grant Console')"
-                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                  type="button"
-                >
-                  <Icon
-                    v-if="user.roles.includes('CONSOLE')"
-                    name="shield-check"
-                    class="h-4 w-4"
-                  />
-                  <Icon
-                    v-else
-                    name="user-plus"
-                    class="h-4 w-4"
-                  />
-                </button>
-
-                <button
-                  @click="toggleRole(user, 'CREATE_GROUP')"
-                  :disabled="togglingRole === user.id || isOwnAccount(user)"
-                  :title="isOwnAccount(user) ? t('Cannot change your own create-group role') : user.roles.includes('CREATE_GROUP') ? t('Revoke Create group') : t('Grant Create group')"
-                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                  type="button"
-                >
-                  <Icon
-                    v-if="user.roles.includes('CREATE_GROUP')"
-                    name="shield-check"
-                    class="h-4 w-4"
-                  />
-                  <Icon
-                    v-else
-                    name="user-plus"
-                    class="h-4 w-4"
-                  />
-                </button>
-
-                <button
-                  @click="toggleRole(user, 'CREATE_AGENT')"
-                  :disabled="togglingRole === user.id || isOwnAccount(user)"
-                  :title="isOwnAccount(user) ? t('Cannot change your own create-agent role') : user.roles.includes('CREATE_AGENT') ? t('Revoke Create agent') : t('Grant Create agent')"
-                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                  type="button"
-                >
-                  <Icon
-                    v-if="user.roles.includes('CREATE_AGENT')"
-                    name="shield-check"
-                    class="h-4 w-4"
-                  />
-                  <Icon
-                    v-else
-                    name="user-plus"
-                    class="h-4 w-4"
-                  />
-                </button>
-
                 <button
                   @click="openEdit(user)"
                   :title="t('Edit user')"

@@ -155,19 +155,17 @@ describe('UsersPage', () => {
     expect(vm.createError).toBe('Failed to create user.')
   })
 
-  it('toggleAdminRole: falls back to the catalogue sentence when the failure is not an ApiError', async () => {
-    grantRoleMock.mockRejectedValueOnce(new Error('network exploded'))
+  it('renders no per-row role shortcuts, edit dialog is the role path', async () => {
     usersRef.value = [
-      { id: 2, email: 'bob@example.com', display_name: 'Bob', roles: ['USER'], is_active: true, verified: true },
+      { id: 2, email: 'bob@example.com', display_name: 'Bob', roles: ['ADMIN', 'CONSOLE'], is_active: true, verified: true },
     ]
     const wrapper = mount(UsersPage, {
       global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },
     })
     await flushPromises()
-    const vm = wrapper.vm as unknown as { toggleAdminRole: (user: unknown) => Promise<void> }
-    await vm.toggleAdminRole(usersRef.value[0])
-    await flushPromises()
-    expect(toastMock.error).toHaveBeenCalledWith('Failed to update role.')
+    expect(wrapper.findAll('button').find((b) => (b.attributes('title') ?? '').includes('Grant Admin'))).toBeUndefined()
+    expect(wrapper.findAll('button').find((b) => (b.attributes('title') ?? '').includes('Console'))).toBeUndefined()
+    expect(wrapper.findAll('button').find((b) => b.attributes('title') === 'Edit user')).toBeDefined()
   })
 
   it('renders Console and creation badges next to Admin', async () => {
@@ -181,21 +179,6 @@ describe('UsersPage', () => {
     expect(wrapper.text()).toContain('Console')
     expect(wrapper.text()).toContain('Create group')
     expect(wrapper.text()).toContain('Create agent')
-  })
-
-  it('toggleRole grants and revokes via the store for the new roles', async () => {
-    grantRoleMock.mockResolvedValueOnce({ id: 2, roles: ['CONSOLE'] })
-    usersRef.value = [
-      { id: 2, email: 'bob@example.com', display_name: 'Bob', roles: ['USER'], is_active: true, verified: true },
-    ]
-    const wrapper = mount(UsersPage, {
-      global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },
-    })
-    await flushPromises()
-    const vm = wrapper.vm as unknown as { toggleRole: (user: unknown, role: string) => Promise<void> }
-    await vm.toggleRole(usersRef.value[0], 'CONSOLE')
-    await flushPromises()
-    expect(grantRoleMock).toHaveBeenCalledWith(2, 'CONSOLE')
   })
 
   it('toggleVerified: falls back to the catalogue sentence when the failure is not an ApiError', async () => {
