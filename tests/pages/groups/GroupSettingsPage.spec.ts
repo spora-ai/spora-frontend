@@ -149,7 +149,7 @@ describe('GroupSettingsPage', () => {
     await (wrapper.vm as unknown as { submit: () => Promise<void> }).submit()
     // The information did not change, and a field the payload does not name
     // is left alone by the server.
-    expect(updateGroupMock).toHaveBeenCalledWith(1, { name: 'Renamed', description: 'desc', information: undefined })
+    expect(updateGroupMock).toHaveBeenCalledWith(1, { name: 'Renamed', description: 'desc', information: undefined, allow_member_agent_creation: undefined })
   })
 
   it('submit() returns early when form is not dirty', async () => {
@@ -163,6 +163,26 @@ describe('GroupSettingsPage', () => {
     ;(wrapper.vm as unknown as { form: { name: string; description: string } }).form.name = '   '
     await (wrapper.vm as unknown as { submit: () => Promise<void> }).submit()
     expect(updateGroupMock).not.toHaveBeenCalled()
+  })
+
+  it('saves the member creation toggle when it changed', async () => {
+    const wrapper = mount(GroupSettingsPage, { global: { stubs } })
+    ;(wrapper.vm as unknown as { form: { allowMemberAgentCreation: boolean } }).form.allowMemberAgentCreation = true
+    await (wrapper.vm as unknown as { submit: () => Promise<void> }).submit()
+    expect(updateGroupMock).toHaveBeenCalledWith(1, {
+      name: 'Eng',
+      description: 'desc',
+      information: undefined,
+      allow_member_agent_creation: true,
+    })
+  })
+
+  it('renders the member creation checkbox checked from the group', () => {
+    detailStoreMock.group.allow_member_agent_creation = true
+    const wrapper = mount(GroupSettingsPage, { global: { stubs } })
+    const box = wrapper.find('#group-settings-member-agent-creation')
+    expect(box.exists()).toBe(true)
+    expect((box.element as HTMLInputElement).checked).toBe(true)
   })
 
   it('submit() surfaces ApiError via toast', async () => {
@@ -197,6 +217,7 @@ describe('GroupSettingsPage', () => {
         name: 'Eng',
         description: 'desc',
         information: '## Address\nMusterstraße 1',
+        allow_member_agent_creation: undefined,
       })
     })
 
