@@ -387,6 +387,14 @@ describe('router/index', () => {
       expect(result).toBeUndefined()
     })
 
+    it('redirects console-enabled users away from no-access to dashboard', async () => {
+      authState.user = { id: 2 }
+      authState.canAccessConsole = true
+      const guard = getGuard()
+      const result = await guard({ meta: {}, name: 'no-access' })
+      expect(result).toEqual({ name: 'dashboard' })
+    })
+
     it('sends unauthenticated users away from no-access to login', async () => {
       authState.user = null
       authState.canAccessConsole = false

@@ -213,7 +213,11 @@ function prefetchGroups(auth: AuthStore, groups: GroupsStore): void {
 
 function guardTarget(to: RouteLocationNormalized, auth: AuthStore): { name: string } | undefined {
   if (to.name === 'no-access') {
-    return auth.user === null ? { name: 'login' } : undefined
+    if (auth.user === null) return { name: 'login' }
+    // Console granted after the denial page was reached (or a direct link):
+    // leave for the console instead of showing a stale denial.
+    if (auth.canAccessConsole) return { name: 'dashboard' }
+    return undefined
   }
   // Console gate (UX half only): a signed-in user without console access
   // lands on the dedicated no-access page instead of rendering an empty
