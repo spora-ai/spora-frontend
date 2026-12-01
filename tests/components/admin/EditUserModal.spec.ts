@@ -79,6 +79,19 @@ describe('EditUserModal', () => {
     await saveButton!.trigger('click')
     await flushPromises()
     expect(updateMock).toHaveBeenCalled()
+    expect(updateMock).toHaveBeenCalledWith(1, expect.objectContaining({ email: 'a@b.com' }))
+  })
+
+  it('sends a changed email in the update payload', async () => {
+    const wrapper = mount(EditUserModal, {
+      props: propsMock,
+      global: { stubs: { Modal: ModalStub } },
+    })
+    await wrapper.find('#edit-email').setValue('new@example.com')
+    const saveButton = wrapper.findAll('button').find((b) => b.text().toLowerCase().includes('save changes'))
+    await saveButton!.trigger('click')
+    await flushPromises()
+    expect(updateMock).toHaveBeenCalledWith(1, expect.objectContaining({ email: 'new@example.com' }))
   })
 
   it('grants CONSOLE / CREATE_GROUP / CREATE_AGENT when the new toggles are checked', async () => {
