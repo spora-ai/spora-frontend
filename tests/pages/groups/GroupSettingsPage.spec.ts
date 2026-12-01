@@ -178,7 +178,7 @@ describe('GroupSettingsPage', () => {
   })
 
   it('renders the member creation checkbox checked from the group', () => {
-    detailStoreMock.group.allow_member_agent_creation = true
+    detailStoreMock.group!.allow_member_agent_creation = true
     const wrapper = mount(GroupSettingsPage, { global: { stubs } })
     const box = wrapper.find('#group-settings-member-agent-creation')
     expect(box.exists()).toBe(true)
