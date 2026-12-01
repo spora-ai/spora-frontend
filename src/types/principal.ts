@@ -27,6 +27,7 @@ export interface Group {
    * reachable by the group's agents.
    */
   information?: string | null
+  allow_member_agent_creation?: boolean
   principal_id: number
   member_count?: number
   members?: GroupMember[]

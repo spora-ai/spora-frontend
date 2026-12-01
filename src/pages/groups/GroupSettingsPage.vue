@@ -36,10 +36,11 @@ const canEdit = computed<boolean>(() => {
 
 const groupId = computed<number>(() => detailStore.group?.id ?? 0)
 
-const form = ref<{ name: string; description: string; information: string }>({
+const form = ref<{ name: string; description: string; information: string; allowMemberAgentCreation: boolean }>({
   name: '',
   description: '',
   information: '',
+  allowMemberAgentCreation: false,
 })
 const saving = ref(false)
 const savedFlash = ref(false)
@@ -53,6 +54,7 @@ watch(
         name: group.name,
         description: group.description ?? '',
         information: group.information ?? '',
+        allowMemberAgentCreation: group.allow_member_agent_creation ?? false,
       }
     }
   },
@@ -69,6 +71,7 @@ async function submit(): Promise<void> {
       name: form.value.name.trim(),
       description: form.value.description || undefined,
       information: informationChange(),
+      allow_member_agent_creation: memberCreationChange(),
     })
     savedFlash.value = true
     if (flashTimer) clearTimeout(flashTimer)
@@ -90,6 +93,14 @@ function informationChange(): string | undefined {
   return form.value.information.trim() === stored ? undefined : form.value.information
 }
 
+/**
+ * Totally optional member creation; only when it changed.
+ */
+function memberCreationChange(): boolean | undefined {
+  const stored = detailStore.group?.allow_member_agent_creation ?? false
+  return form.value.allowMemberAgentCreation === stored ? undefined : form.value.allowMemberAgentCreation
+}
+
 const dirty = computed<boolean>(() => {
   const group = detailStore.group
   if (group === null) return false
@@ -99,7 +110,9 @@ const dirty = computed<boolean>(() => {
   const savedDesc = (group.description ?? '').trim() || null
   const formInfo = form.value.information.trim() || null
   const savedInfo = (group.information ?? '').trim() || null
-  return formName !== savedName || formDesc !== savedDesc || formInfo !== savedInfo
+  const formMemberCreate = form.value.allowMemberAgentCreation
+  const savedMemberCreate = group.allow_member_agent_creation ?? false
+  return formName !== savedName || formDesc !== savedDesc || formInfo !== savedInfo || formMemberCreate !== savedMemberCreate
 })
 
 /**
@@ -221,6 +234,24 @@ function deleteLocation(locationId: number): void {
             :disabled="!canEdit"
             :placeholder="t('Anything your agents should know about this group — its address, how to reach it, its opening hours. Markdown is supported.')"
           />
+        </div>
+        <div class="flex items-start gap-3">
+          <input
+            id="group-settings-member-agent-creation"
+            v-model="form.allowMemberAgentCreation"
+            :disabled="!canEdit"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring disabled:opacity-60"
+          >
+          <div class="flex flex-col gap-1">
+            <label
+              for="group-settings-member-agent-creation"
+              class="text-sm font-medium"
+            >{{ t('Members may create agents') }}</label>
+            <p class="text-xs text-muted-foreground">
+              {{ t('Let ordinary members create agents in this group. Owners and admins always can.') }}
+            </p>
+          </div>
         </div>
         <div class="flex items-center justify-end gap-2">
           <span

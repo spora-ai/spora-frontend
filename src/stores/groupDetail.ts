@@ -232,7 +232,7 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     }
   }
 
-  async function updateGroup(id: number, payload: { name?: string; description?: string; information?: string | null }): Promise<Group> {
+  async function updateGroup(id: number, payload: { name?: string; description?: string; information?: string | null; allow_member_agent_creation?: boolean }): Promise<Group> {
     saving.value = true
     error.value = null
     try {
