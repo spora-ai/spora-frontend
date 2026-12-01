@@ -64,8 +64,11 @@ const runtimeConfig = useRuntimeConfigStore()
 
 const isAdmin = computed(() => authStore.user?.is_admin === true)
 
+const isGroupManager = computed<boolean>(() => ['owner', 'admin'].includes(detailStore.group?.my_role ?? ''))
 const canCreateAgent = computed<boolean>(
-  () => authStore.canCreateAgent === true && (isAdmin.value || runtimeConfig.allowAgentCreation === true),
+  () => authStore.canCreateAgent === true
+    && (isAdmin.value || runtimeConfig.allowAgentCreation === true)
+    && (isGroupManager.value || detailStore.group?.allow_member_agent_creation === true),
 )
 const { agents: allAgents, ensureLoaded } = useDashboardData()
 // tasks is the raw task list; we derive taskCountByAgent from it locally so
