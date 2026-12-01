@@ -18,7 +18,7 @@ const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning:
 vi.mock('@/composables/useToast', () => ({ useToast: () => toastMock }))
 
 interface DetailMock {
-  group: { id: number; name: string; description: string | null; principal_id: number; my_role?: string } | null
+  group: { id: number; name: string; description: string | null; principal_id: number; my_role?: string; allow_member_agent_creation?: boolean } | null
   members: Array<unknown>
   agents: Array<{ id: number; name: string; created_at?: string }>
   toolSettings: Array<unknown>
