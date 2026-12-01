@@ -154,6 +154,9 @@ async function save(): Promise<void> {
           class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         >
       </div>
+      <h3 class="text-sm font-semibold">
+        {{ t('Roles') }}
+      </h3>
       <div class="flex items-start gap-3">
         <input
           id="edit-admin"
@@ -225,6 +228,9 @@ async function save(): Promise<void> {
           </p>
         </div>
       </div>
+      <h3 class="text-sm font-semibold">
+        {{ t('Status') }}
+      </h3>
       <div class="flex items-start gap-3">
         <input
           id="edit-suspended"
