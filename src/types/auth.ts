@@ -85,6 +85,8 @@ export interface ApiConfig {
    * "open", matching the fail-open default below.
    */
   allow_agent_creation?: boolean
+  allow_agent_edit?: boolean
+  allow_agent_deletion?: boolean
   /**
    * Server-controlled gate for the Web UI plugin install / uninstall / update
    * endpoints. Mirrors `SPORA_PLUGIN_INSTALL_ENABLED`. Read at runtime via
