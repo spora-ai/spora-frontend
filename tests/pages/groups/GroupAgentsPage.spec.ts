@@ -223,6 +223,22 @@ describe('GroupAgentsPage', () => {
     expect(cta).toBeTruthy()
   })
 
+  it('shows the CTA to an ordinary member with the group toggle on, without CREATE_AGENT', () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: [] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: true }
+    const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeTruthy()
+  })
+
+  it('hides the CTA from an ordinary member when the group toggle is off', () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: false }
+    const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeUndefined()
+  })
+
   it('hides the "+ New agent" CTA before the group loads', () => {
     detailStoreMock.group = null
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
