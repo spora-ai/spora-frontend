@@ -408,6 +408,15 @@ describe('GroupOverviewPage', () => {
     expect(cta).toBeTruthy()
   })
 
+  it('shows the empty-state CTA to an ordinary member with the group toggle on, without CREATE_AGENT', () => {
+    authUserMock.roles = []
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: true }
+    allAgentsRef.value = []
+    const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeTruthy()
+  })
+
   it('hides the empty-state CTA before the group loads', () => {
     detailStoreMock.group = null
     const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
