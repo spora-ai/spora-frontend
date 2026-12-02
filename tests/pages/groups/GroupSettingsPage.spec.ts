@@ -174,6 +174,24 @@ describe('GroupSettingsPage', () => {
       description: 'desc',
       information: undefined,
       allow_member_agent_creation: true,
+      allow_member_agent_deletion: undefined,
+      allow_member_agent_edit: undefined,
+    })
+  })
+
+  it('saves the member deletion and edit toggles when they changed', async () => {
+    const wrapper = mount(GroupSettingsPage, { global: { stubs } })
+    const vm = wrapper.vm as unknown as { form: { allowMemberAgentDeletion: boolean; allowMemberAgentEdit: boolean }; submit: () => Promise<void> }
+    vm.form.allowMemberAgentDeletion = true
+    vm.form.allowMemberAgentEdit = true
+    await vm.submit()
+    expect(updateGroupMock).toHaveBeenCalledWith(1, {
+      name: 'Eng',
+      description: 'desc',
+      information: undefined,
+      allow_member_agent_creation: undefined,
+      allow_member_agent_deletion: true,
+      allow_member_agent_edit: true,
     })
   })
 
@@ -218,6 +236,8 @@ describe('GroupSettingsPage', () => {
         description: 'desc',
         information: '## Address\nMusterstraße 1',
         allow_member_agent_creation: undefined,
+        allow_member_agent_deletion: undefined,
+        allow_member_agent_edit: undefined,
       })
     })
 

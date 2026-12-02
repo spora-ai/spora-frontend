@@ -36,11 +36,13 @@ const canEdit = computed<boolean>(() => {
 
 const groupId = computed<number>(() => detailStore.group?.id ?? 0)
 
-const form = ref<{ name: string; description: string; information: string; allowMemberAgentCreation: boolean }>({
+const form = ref<{ name: string; description: string; information: string; allowMemberAgentCreation: boolean; allowMemberAgentDeletion: boolean; allowMemberAgentEdit: boolean }>({
   name: '',
   description: '',
   information: '',
   allowMemberAgentCreation: false,
+  allowMemberAgentDeletion: false,
+  allowMemberAgentEdit: false,
 })
 const saving = ref(false)
 const savedFlash = ref(false)
@@ -55,6 +57,8 @@ watch(
         description: group.description ?? '',
         information: group.information ?? '',
         allowMemberAgentCreation: group.allow_member_agent_creation ?? false,
+        allowMemberAgentDeletion: group.allow_member_agent_deletion ?? false,
+        allowMemberAgentEdit: group.allow_member_agent_edit ?? false,
       }
     }
   },
@@ -72,6 +76,8 @@ async function submit(): Promise<void> {
       description: form.value.description || undefined,
       information: informationChange(),
       allow_member_agent_creation: memberCreationChange(),
+      allow_member_agent_deletion: memberDeletionChange(),
+      allow_member_agent_edit: memberEditChange(),
     })
     savedFlash.value = true
     if (flashTimer) clearTimeout(flashTimer)
@@ -93,12 +99,21 @@ function informationChange(): string | undefined {
   return form.value.information.trim() === stored ? undefined : form.value.information
 }
 
-/**
- * Totally optional member creation; only when it changed.
- */
+/** A member toggle, only when it changed. */
+function memberToggleChange(stored: boolean, current: boolean): boolean | undefined {
+  return current === stored ? undefined : current
+}
+
 function memberCreationChange(): boolean | undefined {
-  const stored = detailStore.group?.allow_member_agent_creation ?? false
-  return form.value.allowMemberAgentCreation === stored ? undefined : form.value.allowMemberAgentCreation
+  return memberToggleChange(detailStore.group?.allow_member_agent_creation ?? false, form.value.allowMemberAgentCreation)
+}
+
+function memberDeletionChange(): boolean | undefined {
+  return memberToggleChange(detailStore.group?.allow_member_agent_deletion ?? false, form.value.allowMemberAgentDeletion)
+}
+
+function memberEditChange(): boolean | undefined {
+  return memberToggleChange(detailStore.group?.allow_member_agent_edit ?? false, form.value.allowMemberAgentEdit)
 }
 
 const dirty = computed<boolean>(() => {
@@ -112,7 +127,11 @@ const dirty = computed<boolean>(() => {
   const savedInfo = (group.information ?? '').trim() || null
   const formMemberCreate = form.value.allowMemberAgentCreation
   const savedMemberCreate = group.allow_member_agent_creation ?? false
-  return formName !== savedName || formDesc !== savedDesc || formInfo !== savedInfo || formMemberCreate !== savedMemberCreate
+  const formMemberDelete = form.value.allowMemberAgentDeletion
+  const savedMemberDelete = group.allow_member_agent_deletion ?? false
+  const formMemberEdit = form.value.allowMemberAgentEdit
+  const savedMemberEdit = group.allow_member_agent_edit ?? false
+  return formName !== savedName || formDesc !== savedDesc || formInfo !== savedInfo || formMemberCreate !== savedMemberCreate || formMemberDelete !== savedMemberDelete || formMemberEdit !== savedMemberEdit
 })
 
 /**
@@ -234,6 +253,42 @@ function deleteLocation(locationId: number): void {
             :disabled="!canEdit"
             :placeholder="t('Anything your agents should know about this group — its address, how to reach it, its opening hours. Markdown is supported.')"
           />
+        </div>
+        <div class="flex items-start gap-3">
+          <input
+            id="group-settings-member-agent-edit"
+            v-model="form.allowMemberAgentEdit"
+            :disabled="!canEdit"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring disabled:opacity-60"
+          >
+          <div class="flex flex-col gap-1">
+            <label
+              for="group-settings-member-agent-edit"
+              class="text-sm font-medium"
+            >{{ t('Members may edit agents') }}</label>
+            <p class="text-xs text-muted-foreground">
+              {{ t('Let ordinary members edit agents in this group. Owners and admins always can.') }}
+            </p>
+          </div>
+        </div>
+        <div class="flex items-start gap-3">
+          <input
+            id="group-settings-member-agent-deletion"
+            v-model="form.allowMemberAgentDeletion"
+            :disabled="!canEdit"
+            type="checkbox"
+            class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring disabled:opacity-60"
+          >
+          <div class="flex flex-col gap-1">
+            <label
+              for="group-settings-member-agent-deletion"
+              class="text-sm font-medium"
+            >{{ t('Members may delete agents') }}</label>
+            <p class="text-xs text-muted-foreground">
+              {{ t('Let ordinary members delete agents in this group. Owners and admins always can.') }}
+            </p>
+          </div>
         </div>
         <div class="flex items-start gap-3">
           <input

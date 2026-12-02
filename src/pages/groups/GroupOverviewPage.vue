@@ -72,6 +72,9 @@ const canCreateAgent = computed<boolean>(() => {
   // the personal CREATE_AGENT bit; the server enforces the same split.
   return detailStore.group?.allow_member_agent_creation === true
 })
+const canDeleteAgent = computed<boolean>(
+  () => isAdmin.value || isGroupManager.value || detailStore.group?.allow_member_agent_deletion === true,
+)
 const { agents: allAgents, ensureLoaded } = useDashboardData()
 // tasks is the raw task list; we derive taskCountByAgent from it locally so
 // the comparator has the same shape the dashboard uses.
@@ -312,6 +315,7 @@ async function onDelete(agentId: number): Promise<void> {
           @settings="onSettings"
           @favorite="onFavorite"
           @archive="onArchive"
+          :can-delete="canDeleteAgent"
           @delete="onDelete"
         />
       </div>
@@ -393,6 +397,7 @@ async function onDelete(agentId: number): Promise<void> {
           @settings="onSettings"
           @favorite="onFavorite"
           @archive="onArchive"
+          :can-delete="canDeleteAgent"
           @delete="onDelete"
         />
       </div>

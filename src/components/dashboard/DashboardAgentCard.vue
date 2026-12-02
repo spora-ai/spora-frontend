@@ -29,6 +29,9 @@ import OwnerBadge from '@/components/agent/OwnerBadge.vue'
 interface Props {
   /** Agent rendered by this card. */
   agent: Agent
+  /** False for callers who may view but not delete (e.g. a group member
+   * whose group has not opted in to member deletion). Defaults to true. */
+  canDelete?: boolean
 }
 
 interface Emits {
@@ -173,13 +176,18 @@ function pillDotClass(key: PillKey): string {
   return ''
 }
 
-const actions = computed<KebabAction[]>(() => [
-  { id: 'run', label: t('Run new task'), onClick: () => emit('runNewTask', props.agent.id) },
-  { id: 'settings', label: t('Settings'), onClick: () => emit('settings', props.agent.id) },
-  { id: 'favorite', label: props.agent.is_favorite ? t('Remove favorite') : t('Add to favorites'), onClick: () => emit('favorite', props.agent.id) },
-  { id: 'archive', label: props.agent.is_archived ? t('Unarchive') : t('Archive'), onClick: () => emit('archive', props.agent.id) },
-  { id: 'delete', label: t('Delete'), danger: true, onClick: () => emit('delete', props.agent.id) },
-])
+const actions = computed<KebabAction[]>(() => {
+  const list: KebabAction[] = [
+    { id: 'run', label: t('Run new task'), onClick: () => emit('runNewTask', props.agent.id) },
+    { id: 'settings', label: t('Settings'), onClick: () => emit('settings', props.agent.id) },
+    { id: 'favorite', label: props.agent.is_favorite ? t('Remove favorite') : t('Add to favorites'), onClick: () => emit('favorite', props.agent.id) },
+    { id: 'archive', label: props.agent.is_archived ? t('Unarchive') : t('Archive'), onClick: () => emit('archive', props.agent.id) },
+  ]
+  if (props.canDelete !== false) {
+    list.push({ id: 'delete', label: t('Delete'), danger: true, onClick: () => emit('delete', props.agent.id) })
+  }
+  return list
+})
 
 function relativeTime(iso: string): string {
   return formatRelativeTime(iso, activeLocale())

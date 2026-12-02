@@ -28,6 +28,8 @@ export interface Group {
    */
   information?: string | null
   allow_member_agent_creation?: boolean
+  allow_member_agent_deletion?: boolean
+  allow_member_agent_edit?: boolean
   principal_id: number
   member_count?: number
   members?: GroupMember[]
