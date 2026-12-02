@@ -11,10 +11,13 @@ import ProfilePictureSection from '@/components/profile/ProfilePictureSection.vu
 import { useProfilePictureActions } from '@/composables/useProfilePictureActions'
 import type { Agent } from '@/types/agent'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const store = useAgentStore()
 const actions = useProfilePictureActions(props.agentId, {
@@ -31,6 +34,7 @@ const profilePicture = computed(() => props.agent.profile_picture ?? null)
     subject="agent"
     :name="agent.name"
     :profile-picture="profilePicture"
+    :read-only="readOnly"
     v-bind="actions"
   />
 </template>

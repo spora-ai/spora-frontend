@@ -1470,5 +1470,7 @@
   "surface.": "Oberfläche.",
   "surface. A key reaches every agent of this group, their chats, and the media they produced — and nothing outside the group.": "Oberfläche. Ein Schlüssel erreicht jeden Agenten dieser Gruppe, deren Chats und die von ihnen erzeugten Medien — und nichts außerhalb der Gruppe.",
   "surface. A key reaches every group, every agent a group owns, and their chats — but not the personal agents of individual users.": "Oberfläche. Ein Schlüssel erreicht jede Gruppe, jeden Agenten, den eine Gruppe besitzt, und deren Chats — aber nicht die persönlichen Agenten einzelner Benutzer.",
-  "the {setting} setting is off": "die Einstellung {setting} ist aus"
+  "the {setting} setting is off": "die Einstellung {setting} ist aus",
+  "You do not have permission to edit this agent.": "Sie haben keine Berechtigung, diesen Agenten zu bearbeiten.",
+  "You can view this agent but not change its settings, notes, model or tools. Chat, sending tasks and uploads are unaffected.": "Sie können diesen Agenten ansehen, aber seine Einstellungen, Notizen, das Modell oder die Tools nicht ändern. Chat, das Senden von Aufgaben und Uploads sind nicht betroffen."
 }

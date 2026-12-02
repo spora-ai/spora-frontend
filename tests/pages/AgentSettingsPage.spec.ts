@@ -23,7 +23,8 @@ vi.mock('vue-router', () => ({
 
 const fetchAgentsMock = vi.fn().mockResolvedValue(undefined)
 const fetchAgentMock = vi.fn().mockResolvedValue(undefined)
-const currentAgentRef = ref<{ id: number; name: string } | null>(null)
+type TestAgent = { id: number; name: string; principal?: { id: number; type: 'user'; name: string; user_id: number } | null }
+const currentAgentRef = ref<TestAgent | null>(null)
 vi.mock('@/stores/agent', () => ({
   useAgentStore: () => ({
     get currentAgent() { return currentAgentRef.value },
@@ -85,6 +86,7 @@ const OwnershipStub = {
 }
 
 import AgentSettingsPage from '@/pages/AgentSettingsPage.vue'
+import { useAuthStore } from '@/stores/auth'
 
 let mountedWrappers: ReturnType<typeof mount>[] = []
 
@@ -182,6 +184,25 @@ describe('AgentSettingsPage', () => {
     // Watch must fire on the page, not via a child emit — the wrapper has to
     // survive the <main v-else> unmount or the redirect is lost.
     expect(wrapper.exists()).toBe(true)
+  })
+
+  it('shows the edit notice for a viewer who cannot edit', async () => {
+    currentAgentRef.value = { id: 42, name: 'Loaded' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(true)
+    // The sections still render (read-only), not a redirect.
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('hides the edit notice for the personal-agent owner', async () => {
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
   })
 
   it('survives the child DangerZone unmounting while redirecting', async () => {

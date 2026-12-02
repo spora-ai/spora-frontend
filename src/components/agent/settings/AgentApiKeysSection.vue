@@ -12,9 +12,12 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 </script>
 
 <template>
@@ -23,6 +26,7 @@ const props = defineProps<{
     :target-id="props.agentId"
     :heading="t('API keys')"
     :setting-label="t('Agent API')"
+    :read-only="readOnly"
   >
     <template #description>
       {{ t('Credentials for external tools driving this agent over the') }}

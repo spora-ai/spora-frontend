@@ -235,6 +235,19 @@ describe('AgentToolsSection', () => {
     expect(item.attributes('data-enabled')).toBe('false')
   })
 
+  it('does not mutate anything in read-only mode, but still renders the tools', async () => {
+    const wrapper = mountSection({ agent: { id: 1, tools: [{ tool_name: 'web_search' }] }, readOnly: true })
+    await flushPromises()
+    const item = wrapper.find('[data-tool-name="web_search"]')
+    expect(item.exists()).toBe(true)
+    await item.find('.toggle').trigger('click')
+    await item.find('.config').trigger('click')
+    await flushPromises()
+    expect(agentStoreMock.enableTool).not.toHaveBeenCalled()
+    expect(agentStoreMock.disableTool).not.toHaveBeenCalled()
+    expect(wrapper.find('.config-modal-stub').exists()).toBe(false)
+  })
+
   it('opens the config modal directly when Set up & enable is clicked on a tool with no defaults', async () => {
     toolSettingsMock.getAllToolStatuses.mockResolvedValue({
       serper: { is_enabled: false, can_enable: false, missing_required: ['api_key'] },

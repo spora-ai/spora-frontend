@@ -34,10 +34,13 @@ interface Agent {
   llm_driver_config_id?: number | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const agentStore = useAgentStore()
 
@@ -74,6 +77,7 @@ async function loadConfigs(): Promise<void> {
 }
 
 function onLlmCreated(config: LLMConfigResource): void {
+  if (props.readOnly) return
   configs.value.push(config)
   form.value.llm_driver_config_id = config.id
 }
@@ -88,6 +92,7 @@ watch(
 onMounted(loadConfigs)
 
 async function save(): Promise<void> {
+  if (props.readOnly) return
   error.value = null
   saved.hide()
   saving.value = true
@@ -98,7 +103,9 @@ async function save(): Promise<void> {
     await agentStore.updateAgent(props.agentId, buildLlmSettingsPayload(form.value))
     saved.show(2000)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to save.')
+    error.value = e instanceof ApiError
+      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
+      : t('Failed to save.')
   } finally {
     saving.value = false
   }
@@ -119,7 +126,8 @@ async function save(): Promise<void> {
         <select
           id="llm-config"
           v-model="form.llm_driver_config_id"
-          class="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+          :disabled="readOnly"
+          class="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
         >
           <option
             :value="null"
@@ -138,8 +146,9 @@ async function save(): Promise<void> {
         <button
           data-testid="create-llm"
           @click="showCreate = true"
+          :disabled="readOnly"
           type="button"
-          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted transition-colors"
+          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
         >
           {{ t('+ New') }}
         </button>
@@ -169,7 +178,7 @@ async function save(): Promise<void> {
       <button
         data-testid="save-llm"
         @click="save"
-        :disabled="saving || form.llm_driver_config_id === null"
+        :disabled="readOnly || saving || form.llm_driver_config_id === null"
         class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         type="button"
       >

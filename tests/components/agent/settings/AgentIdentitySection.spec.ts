@@ -368,4 +368,37 @@ allow_followup: true,
       default_effort: null,
     }))
   })
+
+  describe('read-only', () => {
+    it('disables every identity control and the save button', () => {
+      const wrapper = mount(AgentIdentitySection, {
+        props: { agent: baseAgent, agentId: 1, readOnly: true },
+      })
+      const disabled = wrapper.findAll('input, select, textarea').every((el) => (el.element as HTMLInputElement).disabled === true)
+      expect(disabled).toBe(true)
+      expect(wrapper.find('[data-testid="save-identity"]').attributes('disabled')).toBeDefined()
+      // The markdown surface reports its disabled state through contenteditable.
+      const editor = wrapper.find('[contenteditable]')
+      expect(editor.attributes('contenteditable')).toBe('false')
+    })
+
+    it('keeps the values visible rather than hiding the section', () => {
+      const wrapper = mount(AgentIdentitySection, {
+        props: { agent: baseAgent, agentId: 1, readOnly: true },
+      })
+      expect(wrapper.text()).toContain('Identity')
+      expect((wrapper.findAll('input[type="text"]')[0].element as HTMLInputElement).value).toBe('Test Agent')
+    })
+
+    it('shows the notice text on a 403 rejection', async () => {
+      const { ApiError } = await import('@/api/client')
+      patchMock.mockRejectedValueOnce(new ApiError('Forbidden', 'FORBIDDEN', 403))
+      const wrapper = mount(AgentIdentitySection, {
+        props: { agent: baseAgent, agentId: 1 },
+      })
+      await wrapper.find('[data-testid="save-identity"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="identity-error"]').text()).toBe('You do not have permission to edit this agent.')
+    })
+  })
 })

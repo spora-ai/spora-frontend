@@ -25,8 +25,10 @@ import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent'
 import { useLlmConfigsStore } from '@/stores/llmConfigs'
 import { useFeatureEnabled } from '@/composables/useFeatureEnabled'
+import { useCanEditAgent } from '@/composables/useCanEditAgent'
 import { useToast } from '@/composables/useToast'
 import AgentLayout from '@/components/layout/AgentLayout.vue'
+import AgentEditNotice from '@/components/agent/settings/AgentEditNotice.vue'
 import SettingsSectionNav, {
   type SettingsSectionLink,
 } from '@/components/agent/settings/SettingsSectionNav.vue'
@@ -48,6 +50,14 @@ const featureEnabled = useFeatureEnabled('agent_api')
 const toast = useToast()
 
 const agentId = computed(() => Number(route.params.id))
+
+/**
+ * The settings stay reachable for every viewer; viewers who may not edit
+ * see them read-only under a notice instead of a redirect. Chat, sending
+ * tasks and document upload live on other pages and are untouched.
+ */
+const canEditAgent = useCanEditAgent(computed(() => agentStore.currentAgent))
+const readOnly = computed(() => !canEditAgent.value)
 
 /**
  * The nav order and the template's fall-through `id`s are two declarations of
@@ -104,6 +114,8 @@ watch(
     >
       <SettingsSectionNav :sections="sections" />
 
+      <AgentEditNotice v-if="readOnly" />
+
       <!-- `id` falls through to each child's root section, which is what the
            nav anchors and `scroll-mt` offset target. -->
       <div class="flex flex-col gap-8">
@@ -112,46 +124,54 @@ watch(
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentLlmSection
           id="llm"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentToolsSpeechSection
           id="speech"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentProfilePictureSection
           id="picture"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentNotesSection
           id="notes"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentOwnershipSection
           id="ownership"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
+          :read-only="readOnly"
         />
         <AgentApiKeysSection
           id="api-keys"
           class="scroll-mt-24"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentDangerZone
           id="danger"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
       </div>
     </main>

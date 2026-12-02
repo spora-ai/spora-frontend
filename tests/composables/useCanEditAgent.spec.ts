@@ -1,0 +1,72 @@
+/**
+ * resolveAgentEditPermission — the ownership-derived edit boundary for the
+ * agent settings surfaces. Mirrors the server's split: admins always;
+ * personal agents only their owner; group agents their group's owner/admin
+ * plus opted-in members.
+ */
+import { describe, it, expect } from 'vitest'
+import { resolveAgentEditPermission } from '@/composables/useCanEditAgent'
+import type { Group } from '@/types/principal'
+
+const member = { id: 7, is_admin: false }
+const admin = { id: 7, is_admin: true }
+
+function group(overrides: Partial<Group> = {}): Group {
+  return {
+    id: 3,
+    name: 'Team',
+    description: null,
+    principal_id: 30,
+    ...overrides,
+  }
+}
+
+const personalAgent = { principal: { type: 'user' as const, user_id: 7 } }
+const othersAgent = { principal: { type: 'user' as const, user_id: 9 } }
+const groupAgent = { principal: { type: 'group' as const, group_id: 3 } }
+
+describe('resolveAgentEditPermission', () => {
+  it('denies when nobody is signed in', () => {
+    expect(resolveAgentEditPermission(groupAgent, null, group({ my_role: 'owner' }))).toBe(false)
+    expect(resolveAgentEditPermission(personalAgent, null, null)).toBe(false)
+  })
+
+  it('lets a global admin edit any agent', () => {
+    expect(resolveAgentEditPermission(groupAgent, admin, null)).toBe(true)
+    expect(resolveAgentEditPermission(othersAgent, admin, null)).toBe(true)
+    expect(resolveAgentEditPermission({ principal: null }, admin, null)).toBe(true)
+  })
+
+  it('lets a personal-agent owner edit their own agent', () => {
+    expect(resolveAgentEditPermission(personalAgent, member, null)).toBe(true)
+  })
+
+  it('denies a personal agent owned by someone else', () => {
+    expect(resolveAgentEditPermission(othersAgent, member, null)).toBe(false)
+  })
+
+  it('lets a group owner and a group admin edit', () => {
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'owner' }))).toBe(true)
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'admin' }))).toBe(true)
+  })
+
+  it('denies an ordinary member when the group did not opt in', () => {
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'member' }))).toBe(false)
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'member', allow_member_agent_edit: false }))).toBe(false)
+  })
+
+  it('lets an ordinary member edit when the group opted in', () => {
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'member', allow_member_agent_edit: true }))).toBe(true)
+  })
+
+  it('denies when the group detail is unresolved or for another group', () => {
+    expect(resolveAgentEditPermission(groupAgent, member, null)).toBe(false)
+    expect(resolveAgentEditPermission(groupAgent, member, group({ id: 4, my_role: 'owner' }))).toBe(false)
+  })
+
+  it('denies a no-access principal', () => {
+    expect(resolveAgentEditPermission({ principal: null }, member, null)).toBe(false)
+    expect(resolveAgentEditPermission(null, member, null)).toBe(false)
+    expect(resolveAgentEditPermission({ principal: { type: 'group' as const } }, member, group({ my_role: 'owner' }))).toBe(false)
+  })
+})

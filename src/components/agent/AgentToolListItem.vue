@@ -45,12 +45,18 @@ const props = withDefaults(defineProps<{
   bundledSkillsAvailable?: boolean
   /** Suppresses the affordance while the parent is wiring it up. */
   bundledSkillsLoading?: boolean
+  /**
+   * Read-only viewer: every control on the row renders disabled. The row
+   * stays visible so the tool configuration remains inspectable.
+   */
+  readOnly?: boolean
 }>(), {
   canEnable: true,
   recommendsSkills: () => [] as string[],
   enabledSkillSlugs: () => [] as string[],
   bundledSkillsAvailable: true,
   bundledSkillsLoading: false,
+  readOnly: false,
 })
 
 const emit = defineEmits<{
@@ -166,7 +172,8 @@ function formatSkillName(slug: string): string {
           v-if="enabled && hasSchema"
           type="button"
           data-testid="configure"
-          class="inline-flex h-7 items-center justify-center rounded-lg border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          :disabled="readOnly"
+          class="inline-flex h-7 items-center justify-center rounded-lg border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
           @click="emit('openConfig')"
         >
           {{ t('Configure') }}
@@ -175,7 +182,8 @@ function formatSkillName(slug: string): string {
           v-if="disabledNeedsConfig"
           type="button"
           data-testid="set-up-and-enable"
-          class="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50"
+          :disabled="readOnly"
+          class="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50 disabled:opacity-50"
           @click="emit('setUpAndEnable')"
         >
           <Icon
@@ -187,7 +195,7 @@ function formatSkillName(slug: string): string {
         <Toggle
           v-if="!disabledNeedsConfig"
           :model-value="enabled"
-          :disabled="saving"
+          :disabled="readOnly || saving"
           @update:model-value="emit('toggle')"
         />
       </div>
@@ -206,7 +214,7 @@ function formatSkillName(slug: string): string {
           <Toggle
             size="sm"
             :model-value="operationStates?.[op.name]?.enabled ?? op.enabledByDefault"
-            :disabled="saving"
+            :disabled="readOnly || saving"
             @update:model-value="emit('toggleOperationEnabled', op.name)"
           />
         </div>
@@ -243,7 +251,7 @@ function formatSkillName(slug: string): string {
           <Toggle
             size="sm"
             :model-value="(operationStates?.[op.name]?.requiresApproval ?? op.requiresApprovalByDefault) === false"
-            :disabled="saving || !(operationStates?.[op.name]?.enabled ?? op.enabledByDefault)"
+            :disabled="readOnly || saving || !(operationStates?.[op.name]?.enabled ?? op.enabledByDefault)"
             @update:model-value="emit('toggleOperationAutoApprove', op.name)"
           />
         </div>
@@ -288,7 +296,7 @@ function formatSkillName(slug: string): string {
         <Toggle
           size="sm"
           :model-value="isSkillEnabled(slug)"
-          :disabled="!bundledSkillsAvailable || bundledSkillsLoading || saving"
+          :disabled="readOnly || !bundledSkillsAvailable || bundledSkillsLoading || saving"
           :title="!bundledSkillsAvailable
             ? t('Skill not installed')
             : isSkillEnabled(slug)

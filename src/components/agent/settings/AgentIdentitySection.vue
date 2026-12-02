@@ -49,10 +49,13 @@ interface Agent {
   llm_driver_config_id?: number | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const form = ref<IdentityForm>(buildInitialIdentityForm(props.agent, publishedMaxAgentSteps.value))
 const saving = ref(false)
@@ -128,6 +131,7 @@ function onEffortChange(value: EffortSelection): void {
 }
 
 async function save(): Promise<void> {
+  if (props.readOnly) return
   error.value = null
   saved.hide()
   saving.value = true
@@ -142,7 +146,9 @@ async function save(): Promise<void> {
     )
     saved.show(2000)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to save.')
+    error.value = e instanceof ApiError
+      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
+      : t('Failed to save.')
   } finally {
     saving.value = false
   }
@@ -163,7 +169,8 @@ async function save(): Promise<void> {
         :id="nameId"
         v-model="form.name"
         type="text"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        :disabled="readOnly"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
       >
     </div>
     <div class="flex flex-col gap-1.5">
@@ -175,8 +182,9 @@ async function save(): Promise<void> {
         :id="descId"
         v-model="form.description"
         type="text"
+        :disabled="readOnly"
         :placeholder="t('What does this agent do?')"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
       >
     </div>
     <div class="flex flex-col gap-1.5">
@@ -188,6 +196,7 @@ async function save(): Promise<void> {
         :id="systemPromptId"
         v-model="form.system_prompt"
         :rows="12"
+        :disabled="readOnly"
         :placeholder="t('Additional instructions for the agent…')"
       />
     </div>
@@ -201,9 +210,10 @@ async function save(): Promise<void> {
         v-model.number="form.max_steps"
         type="number"
         min="1"
+        :disabled="readOnly"
         :max="maxAgentSteps"
         placeholder="100"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
       >
       <p class="text-xs text-muted-foreground">
         {{ t('Maximum number of agent turns (1–{max}).', { max: maxAgentSteps }) }}
@@ -217,6 +227,7 @@ async function save(): Promise<void> {
       <EffortSelect
         :levels="effortLevels"
         :model-value="form.default_effort ?? ''"
+        :disabled="readOnly"
         :empty-choice="t('Inherit')"
         @update:model-value="onEffortChange"
       />
@@ -229,7 +240,8 @@ async function save(): Promise<void> {
         :id="allowContinuationId"
         v-model="form.allow_followup"
         type="checkbox"
-        class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        :disabled="readOnly"
+        class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring disabled:opacity-50"
       >
       <div class="flex flex-col gap-1">
         <label
@@ -254,8 +266,9 @@ async function save(): Promise<void> {
         min="0"
         max="100"
         step="1"
+        :disabled="readOnly"
         placeholder="5"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
         data-testid="voice-message-retention-input"
       >
       <p class="text-xs text-muted-foreground">
@@ -278,8 +291,9 @@ async function save(): Promise<void> {
             v-model.number="form.retry_after_minutes"
             type="number"
             min="0"
+            :disabled="readOnly"
             :placeholder="t('0 = disabled')"
-            class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
           >
           <p class="text-xs text-muted-foreground">
             {{ t('Wait time before auto-retry (0 = disabled).') }}
@@ -295,8 +309,9 @@ async function save(): Promise<void> {
             v-model.number="form.max_retries"
             type="number"
             min="0"
+            :disabled="readOnly"
             :placeholder="t('0 = no auto-retry')"
-            class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
           >
           <p class="text-xs text-muted-foreground">
             {{ t('Maximum retry attempts (0 = no auto-retry).') }}
@@ -322,7 +337,7 @@ async function save(): Promise<void> {
       <button
         data-testid="save-identity"
         @click="save"
-        :disabled="saving || !form.name.trim()"
+        :disabled="readOnly || saving || !form.name.trim()"
         class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         type="button"
       >

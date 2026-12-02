@@ -14,8 +14,10 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useAgentStore } from '@/stores/agent'
 import { useLlmConfigsStore } from '@/stores/llmConfigs'
+import { useCanEditAgent } from '@/composables/useCanEditAgent'
 import { useToast } from '@/composables/useToast'
 import AgentLayout from '@/components/layout/AgentLayout.vue'
+import AgentEditNotice from '@/components/agent/settings/AgentEditNotice.vue'
 import AgentToolsSection from '@/components/agent/settings/AgentToolsSection.vue'
 
 const route = useRoute()
@@ -26,6 +28,13 @@ const llmConfigsStore = useLlmConfigsStore()
 const toast = useToast()
 
 const agentId = computed(() => Number(route.params.id))
+
+/**
+ * Same contract as AgentSettingsPage: reachable for every viewer, read-only
+ * with a notice for viewers who may not edit.
+ */
+const canEditAgent = useCanEditAgent(computed(() => agentStore.currentAgent))
+const readOnly = computed(() => !canEditAgent.value)
 
 onMounted(async () => {
   await Promise.all([
@@ -59,9 +68,11 @@ watch(
       v-else
       class="flex-1 py-8 px-6 flex flex-col gap-8"
     >
+      <AgentEditNotice v-if="readOnly" />
       <AgentToolsSection
         :agent="agentStore.currentAgent"
         :agent-id="agentId"
+        :read-only="readOnly"
       />
     </main>
   </AgentLayout>

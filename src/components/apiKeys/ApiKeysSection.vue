@@ -24,14 +24,21 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   scope: ApiKeyScope
   /** The agent or group the keys belong to; null for the global scope. */
   targetId: number | null
   heading: string
   /** The name of the setting that mounts this scope, for the 404 warning. */
   settingLabel: string
-}>()
+  /**
+   * Read-only viewer: listing stays available; creating and revoking are
+   * not offered.
+   */
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const runtimeConfig = useRuntimeConfigStore()
 const featureEnabled = useFeatureEnabled(() => API_KEY_SCOPE_FLAGS[props.scope])
@@ -101,6 +108,7 @@ const unavailableReason = computed<string | null>(() => {
       :scope="props.scope"
       :target-id="props.targetId"
       :can-create="unavailableReason === null"
+      :read-only="readOnly"
     />
   </section>
 </template>
