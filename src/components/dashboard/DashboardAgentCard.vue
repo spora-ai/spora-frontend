@@ -49,7 +49,7 @@ interface Emits {
   delete: [agentId: number]
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { canDelete: undefined })
 const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
