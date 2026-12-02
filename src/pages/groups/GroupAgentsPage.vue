@@ -48,11 +48,13 @@ const groupId = computed<number>(() => detailStore.group?.id ?? 0)
 const isAdmin = computed(() => authStore.user?.is_admin === true)
 
 const isGroupManager = computed<boolean>(() => ['owner', 'admin'].includes(detailStore.group?.my_role ?? ''))
-const canCreateAgent = computed<boolean>(
-  () => authStore.canCreateAgent === true
-    && (isAdmin.value || runtimeConfig.allowAgentCreation === true)
-    && (isGroupManager.value || detailStore.group?.allow_member_agent_creation === true),
-)
+const canCreateAgent = computed<boolean>(() => {
+  if (!runtimeConfig.allowAgentCreation && !isAdmin.value) return false
+  if (isAdmin.value || isGroupManager.value) return authStore.canCreateAgent === true || isAdmin.value
+  // Ordinary members of a group that opted in can create group agents without
+  // the personal CREATE_AGENT bit; the server enforces the same split.
+  return detailStore.group?.allow_member_agent_creation === true
+})
 
 onMounted(async () => {
   if (groupId.value === 0) return
