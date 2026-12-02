@@ -5,12 +5,13 @@
  * lifecycle; the page only provides the agent + agentId.
  */
 import { ref, computed, onMounted, watch } from 'vue'
-import { ApiError, api } from '@/api/client'
+import { api } from '@/api/client'
 import { useAgentStore } from '@/stores/agent'
 import {
   buildInitialLlmSettings,
   buildLlmSettingsPayload,
   formatLlmConfigLabel,
+  resolveAgentSaveError,
   type LlmSettingsForm,
 } from '@/composables/useAgentSettingsForm'
 import AgentLlmConfigModal from '@/components/agent/AgentLlmConfigModal.vue'
@@ -103,9 +104,7 @@ async function save(): Promise<void> {
     await agentStore.updateAgent(props.agentId, buildLlmSettingsPayload(form.value))
     saved.show(2000)
   } catch (e) {
-    error.value = e instanceof ApiError
-      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
-      : t('Failed to save.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to save.'))
   } finally {
     saving.value = false
   }

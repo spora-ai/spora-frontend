@@ -25,7 +25,7 @@ import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent'
 import { useLlmConfigsStore } from '@/stores/llmConfigs'
 import { useFeatureEnabled } from '@/composables/useFeatureEnabled'
-import { useCanEditAgent } from '@/composables/useCanEditAgent'
+import { useAgentPermissions } from '@/composables/useCanEditAgent'
 import { useToast } from '@/composables/useToast'
 import AgentLayout from '@/components/layout/AgentLayout.vue'
 import AgentEditNotice from '@/components/agent/settings/AgentEditNotice.vue'
@@ -56,8 +56,11 @@ const agentId = computed(() => Number(route.params.id))
  * see them read-only under a notice instead of a redirect. Chat, sending
  * tasks and document upload live on other pages and are untouched.
  */
-const canEditAgent = useCanEditAgent(computed(() => agentStore.currentAgent))
-const readOnly = computed(() => !canEditAgent.value)
+const { canEdit, canDelete, groupLoadError, retryGroupLoad } = useAgentPermissions(computed(() => agentStore.currentAgent))
+const readOnly = computed(() => !canEdit.value)
+// Deletion has its own grant: a deletion-only member edits nothing but may
+// still delete, so the Danger Zone gets delete-derived read-only.
+const deleteReadOnly = computed(() => !canDelete.value)
 
 /**
  * The nav order and the template's fall-through `id`s are two declarations of
@@ -114,7 +117,27 @@ watch(
     >
       <SettingsSectionNav :sections="sections" />
 
-      <AgentEditNotice v-if="readOnly" />
+      <!-- A failed group lookup is not a confirmed denial: surface the error
+           and let the operator retry instead of reading as read-only. -->
+      <div
+        v-if="groupLoadError"
+        role="alert"
+        data-testid="agent-permission-error"
+        class="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 flex items-center justify-between gap-3"
+      >
+        <p class="text-sm text-destructive">
+          {{ groupLoadError }}
+        </p>
+        <button
+          type="button"
+          data-testid="agent-permission-retry"
+          class="shrink-0 inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium"
+          @click="retryGroupLoad"
+        >
+          {{ t('Retry') }}
+        </button>
+      </div>
+      <AgentEditNotice v-else-if="readOnly" />
 
       <!-- `id` falls through to each child's root section, which is what the
            nav anchors and `scroll-mt` offset target. -->
@@ -171,7 +194,7 @@ watch(
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
-          :read-only="readOnly"
+          :read-only="deleteReadOnly"
         />
       </div>
     </main>

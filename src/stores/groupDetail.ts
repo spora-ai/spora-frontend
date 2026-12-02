@@ -41,6 +41,12 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
 
   let loadedId: number | null = null
 
+  // The newest `fetchDetail` request owns the cache. An older one that
+  // resolves later must not overwrite `group` with a group the caller has
+  // already moved past (a late response for another group previously left
+  // an editable agent read-only until the group changed again).
+  let detailLoadSeq = 0
+
   // The group the cached list belongs to. The layout resets the store when
   // the route changes to another group, but a write that is still on the
   // wire resolves after that — the id is what tells a late write that it
@@ -63,18 +69,27 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
   let locationsLoadSeq = 0
 
   async function fetchDetail(id: number): Promise<Group> {
+    const seq = ++detailLoadSeq
     loading.value = true
     error.value = null
     try {
       const detail = await groupsApi.get(id)
-      group.value = detail
-      loadedId = id
+      // A superseded request still returns its detail to its own caller, but
+      // only the newest one writes the cache.
+      if (seq === detailLoadSeq) {
+        group.value = detail
+        loadedId = id
+      }
       return detail
     } catch (e) {
-      error.value = e instanceof Error ? e.message : i18n.global.t('Failed to load group.')
+      // A superseded request's failure must not clobber a newer load's
+      // error state — or resurrect an error the newest request cleared.
+      if (seq === detailLoadSeq) {
+        error.value = e instanceof Error ? e.message : i18n.global.t('Failed to load group.')
+      }
       throw e
     } finally {
-      loading.value = false
+      if (seq === detailLoadSeq) loading.value = false
     }
   }
 
@@ -434,6 +449,9 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
   }
 
   function reset(): void {
+    // A request still on the wire for the group being left must not
+    // resurrect its cache after the reset.
+    detailLoadSeq++
     group.value = null
     members.value = []
     agents.value = []

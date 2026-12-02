@@ -61,11 +61,13 @@ const ToolsStub = {
 
 import AgentToolsPage from '@/pages/AgentToolsPage.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useGroupDetailStore } from '@/stores/groupDetail'
 
 let mountedWrappers: ReturnType<typeof mount>[] = []
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  vi.spyOn(useGroupDetailStore(), 'fetchDetail').mockReset()
   currentAgentRef.value = null
   fetchAgentsMock.mockClear()
   fetchAgentMock.mockClear()
@@ -139,6 +141,21 @@ describe('AgentToolsPage', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
     expect(wrapper.find('.tools-stub').exists()).toBe(true)
+  })
+
+  it('shows the group-load error with a retry instead of a denial notice', async () => {
+    const fetchSpy = vi.mocked(useGroupDetailStore().fetchDetail)
+    fetchSpy.mockRejectedValueOnce(new Error('group boom'))
+    currentAgentRef.value = {
+      id: 42,
+      name: 'Loaded',
+      principal: { id: 1, type: 'group' as never, name: 'Team', user_id: 7, group_id: 3 },
+    } as never
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-permission-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-permission-retry"]').exists()).toBe(true)
   })
 
   it('does not navigate away when currentAgent starts null on mount', async () => {

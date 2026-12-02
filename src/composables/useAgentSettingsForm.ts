@@ -5,6 +5,7 @@
  * formatting. Tool-category grouping lives in `@/utils/toolCategories` since
  * it's a pure utility shared with other features.
  */
+import { ApiError } from '@/api/client'
 
 /** Identity fields editable from AgentSettingsPage → PATCH /agents/{id}. */
 export interface IdentityForm {
@@ -37,6 +38,24 @@ export interface IdentityForm {
 /** LLM selection — single foreign key into llm_driver_configs. */
 export interface LlmSettingsForm {
   llm_driver_config_id: number | null
+}
+
+/**
+ * User-facing message for a failed agent save/transfer/enable.
+ *
+ * One statement, not a nested ternary (typescript:S3358): a 403 means the
+ * caller may view but not mutate, so the permission sentence wins over the
+ * server's raw message; any other ApiError keeps its message; anything that
+ * is not an ApiError is not server-shaped and falls back.
+ */
+export function resolveAgentSaveError(
+  error: unknown,
+  forbiddenMessage: string,
+  fallbackMessage: string,
+): string {
+  if (!(error instanceof ApiError)) return fallbackMessage
+  if (error.status === 403) return forbiddenMessage
+  return error.message
 }
 
 /** Format the human label for an LLM config row in the dropdown. */

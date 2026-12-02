@@ -67,6 +67,10 @@ watch(
 );
 
 async function onCreate(name: string): Promise<void> {
+  if (props.readOnly) {
+    showCreate.value = false;
+    return;
+  }
   try {
     await store.createKey(props.scope, props.targetId, { name });
     showCreate.value = false;
@@ -107,6 +111,7 @@ async function onDelete(key: ApiKey): Promise<void> {
   );
 
   if (!confirmed) return;
+  if (props.readOnly) return;
 
   try {
     await store.deleteKey(props.scope, props.targetId, key.id);

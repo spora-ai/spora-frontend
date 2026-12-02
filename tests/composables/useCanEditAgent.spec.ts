@@ -4,8 +4,17 @@
  * personal agents only their owner; group agents their group's owner/admin
  * plus opted-in members.
  */
-import { describe, it, expect } from 'vitest'
-import { resolveAgentEditPermission } from '@/composables/useCanEditAgent'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { defineComponent, h, ref } from 'vue'
+import { setActivePinia, createPinia } from 'pinia'
+import {
+  resolveAgentEditPermission,
+  resolveAgentDeletePermission,
+  useCanEditAgent,
+} from '@/composables/useCanEditAgent'
+import { useAuthStore } from '@/stores/auth'
+import { useGroupDetailStore } from '@/stores/groupDetail'
 import type { Group } from '@/types/principal'
 
 const member = { id: 7, is_admin: false }
@@ -68,5 +77,86 @@ describe('resolveAgentEditPermission', () => {
     expect(resolveAgentEditPermission({ principal: null }, member, null)).toBe(false)
     expect(resolveAgentEditPermission(null, member, null)).toBe(false)
     expect(resolveAgentEditPermission({ principal: { type: 'group' as const } }, member, group({ my_role: 'owner' }))).toBe(false)
+  })
+})
+
+describe('resolveAgentDeletePermission', () => {
+  it('lets a deletion-only member delete without edit', () => {
+    const deletionOnly = group({ my_role: 'member', allow_member_agent_deletion: true })
+    expect(resolveAgentDeletePermission(groupAgent, member, deletionOnly)).toBe(true)
+    expect(resolveAgentEditPermission(groupAgent, member, deletionOnly)).toBe(false)
+  })
+
+  it('denies an edit-only member and a member with neither grant', () => {
+    expect(resolveAgentDeletePermission(
+      groupAgent,
+      member,
+      group({ my_role: 'member', allow_member_agent_edit: true }),
+    )).toBe(false)
+    expect(resolveAgentDeletePermission(groupAgent, member, group({ my_role: 'member' }))).toBe(false)
+  })
+
+  it('lets a group owner and a group admin delete', () => {
+    expect(resolveAgentDeletePermission(groupAgent, member, group({ my_role: 'owner' }))).toBe(true)
+    expect(resolveAgentDeletePermission(groupAgent, member, group({ my_role: 'admin' }))).toBe(true)
+  })
+
+  it('lets a personal-agent owner delete their own agent', () => {
+    expect(resolveAgentDeletePermission(personalAgent, member, null)).toBe(true)
+    expect(resolveAgentDeletePermission(othersAgent, member, null)).toBe(false)
+  })
+
+  it('lets a global admin delete any agent and denies nobody-signed-in', () => {
+    expect(resolveAgentDeletePermission(groupAgent, admin, null)).toBe(true)
+    expect(resolveAgentDeletePermission(groupAgent, null, group({ my_role: 'owner' }))).toBe(false)
+  })
+
+  it('denies when the group detail is unresolved or for another group', () => {
+    expect(resolveAgentDeletePermission(groupAgent, member, null)).toBe(false)
+    expect(resolveAgentDeletePermission(groupAgent, member, group({ id: 4, my_role: 'owner' }))).toBe(false)
+  })
+})
+
+describe('useCanEditAgent group-load retry', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  function mountHook(agent: unknown) {
+    let hook: ReturnType<typeof useCanEditAgent> | null = null
+    const Harness = defineComponent({
+      setup() {
+        hook = useCanEditAgent(ref(agent as never))
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Harness)
+    return { wrapper, hook: () => hook! }
+  }
+
+  it('exposes the load failure and retries the same group', async () => {
+    useAuthStore().user = { id: 7, is_admin: false } as never
+    const store = useGroupDetailStore()
+    const fetch = vi.spyOn(store, 'fetchDetail')
+    fetch.mockRejectedValueOnce(new Error('boom'))
+    // The spy replaces the store, so it has to do the store's own job of
+    // caching the group the resolver reads.
+    fetch.mockImplementation(async (id: number) => {
+      store.group = group({ id, my_role: 'member', allow_member_agent_edit: true })
+      return store.group
+    })
+
+    const { wrapper, hook } = mountHook(groupAgent)
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(3)
+    expect(hook().groupLoadError.value).toBeTruthy()
+    expect(hook().canEdit.value).toBe(false)
+
+    await hook().retryGroupLoad()
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(hook().groupLoadError.value).toBeNull()
+    expect(hook().canEdit.value).toBe(true)
+    wrapper.unmount()
   })
 })

@@ -33,8 +33,8 @@ const agentId = computed(() => Number(route.params.id))
  * Same contract as AgentSettingsPage: reachable for every viewer, read-only
  * with a notice for viewers who may not edit.
  */
-const canEditAgent = useCanEditAgent(computed(() => agentStore.currentAgent))
-const readOnly = computed(() => !canEditAgent.value)
+const { canEdit, groupLoadError, retryGroupLoad } = useCanEditAgent(computed(() => agentStore.currentAgent))
+const readOnly = computed(() => !canEdit.value)
 
 onMounted(async () => {
   await Promise.all([
@@ -68,7 +68,27 @@ watch(
       v-else
       class="flex-1 py-8 px-6 flex flex-col gap-8"
     >
-      <AgentEditNotice v-if="readOnly" />
+      <!-- A failed group lookup is not a confirmed denial: surface the error
+           and let the operator retry instead of reading as read-only. -->
+      <div
+        v-if="groupLoadError"
+        role="alert"
+        data-testid="agent-permission-error"
+        class="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 flex items-center justify-between gap-3"
+      >
+        <p class="text-sm text-destructive">
+          {{ groupLoadError }}
+        </p>
+        <button
+          type="button"
+          data-testid="agent-permission-retry"
+          class="shrink-0 inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium"
+          @click="retryGroupLoad"
+        >
+          {{ t('Retry') }}
+        </button>
+      </div>
+      <AgentEditNotice v-else-if="readOnly" />
       <AgentToolsSection
         :agent="agentStore.currentAgent"
         :agent-id="agentId"

@@ -7,11 +7,11 @@
  * provides the agent + agentId.
  */
 import { computed, ref, useId, watch, onMounted } from 'vue'
-import { ApiError } from '@/api/client'
 import {
   buildInitialIdentityForm,
   buildIdentityPayload,
   clampMaxSteps,
+  resolveAgentSaveError,
   type IdentityForm,
 } from '@/composables/useAgentSettingsForm'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
@@ -146,9 +146,7 @@ async function save(): Promise<void> {
     )
     saved.show(2000)
   } catch (e) {
-    error.value = e instanceof ApiError
-      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
-      : t('Failed to save.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to save.'))
   } finally {
     saving.value = false
   }

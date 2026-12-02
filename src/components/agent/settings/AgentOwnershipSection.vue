@@ -23,7 +23,7 @@ import { useAgentStore } from '@/stores/agent'
 import { useAuthStore } from '@/stores/auth'
 import { usePrincipalsStore } from '@/stores/principals'
 import { useToast } from '@/composables/useToast'
-import { ApiError } from '@/api/client'
+import { resolveAgentSaveError } from '@/composables/useAgentSettingsForm'
 import OwnerBadge from '@/components/agent/OwnerBadge.vue'
 import Modal from '@/components/Modal.vue'
 import type { Agent } from '@/types/agent'
@@ -98,9 +98,7 @@ async function performTransfer(): Promise<void> {
     showTransfer.value = false
     toast.success(t('Agent ownership transferred.'))
   } catch (e) {
-    transferError.value = e instanceof ApiError
-      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
-      : t('Failed to transfer agent.')
+    transferError.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to transfer agent.'))
   } finally {
     transferring.value = false
   }

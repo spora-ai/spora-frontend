@@ -21,7 +21,7 @@ import { useSpeechCapability } from '@/composables/useSpeechCapability'
 import { useToast } from '@/composables/useToast'
 import AgentSpeechConfigModal from '@/components/agent/AgentSpeechConfigModal.vue'
 import { Icon } from '@spora-ai/components/icons'
-import { ApiError } from '@/api/client'
+import { resolveAgentSaveError } from '@/composables/useAgentSettingsForm'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -250,9 +250,7 @@ async function persistConfigSelection(configId: number | null): Promise<void> {
       toast.success(t('Agent speech override saved.'))
     }
   } catch (e) {
-    error.value = e instanceof ApiError
-      ? (e.status === 403 ? t('You do not have permission to edit this agent.') : e.message)
-      : t('Failed to save agent override.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to save agent override.'))
     // Roll the dropdown back so the UI reflects the server's truth.
     selectedConfigId.value = previousId
   }
