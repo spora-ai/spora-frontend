@@ -6,8 +6,13 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, type Ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
+
+vi.mock('@/api/groups', () => ({
+  groupsApi: { get: vi.fn() },
+}))
+
 import {
   resolveAgentEditPermission,
   resolveAgentDeletePermission,
@@ -15,6 +20,7 @@ import {
 } from '@/composables/useCanEditAgent'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupDetailStore } from '@/stores/groupDetail'
+import { groupsApi } from '@/api/groups'
 import type { Group } from '@/types/principal'
 
 const member = { id: 7, is_admin: false }
@@ -161,6 +167,72 @@ describe('useCanEditAgent group-load retry', () => {
     await flushPromises()
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(hook().groupLoadError.value).toBeNull()
+    expect(hook().canEdit.value).toBe(true)
+    wrapper.unmount()
+  })
+
+  function deferredApi() {
+    const pending = new Map<number, Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }>>()
+    vi.mocked(groupsApi.get).mockImplementation((id: number) => new Promise((resolve, reject) => {
+      const list = pending.get(id) ?? []
+      list.push({ resolve: resolve as (v: unknown) => void, reject })
+      pending.set(id, list)
+    }))
+    return pending
+  }
+
+  function mountHookRef(agentRef: Ref<unknown>) {
+    let hook: ReturnType<typeof useCanEditAgent> | null = null
+    const Harness = defineComponent({
+      setup() {
+        hook = useCanEditAgent(agentRef as never)
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Harness)
+    return { wrapper, hook: () => hook! }
+  }
+
+  it('a late success for a superseded group does not clear the newer failure', async () => {
+    useAuthStore().user = { id: 7, is_admin: false } as never
+    const pending = deferredApi()
+    const agentRef = ref<{ principal: { type: 'group'; group_id: number } }>({ principal: { type: 'group', group_id: 9 } })
+    const { wrapper, hook } = mountHookRef(agentRef)
+    await flushPromises()
+
+    agentRef.value = { principal: { type: 'group', group_id: 3 } }
+    await flushPromises()
+
+    pending.get(3)![0].reject(new Error('group B failed'))
+    await flushPromises()
+    expect(hook().groupLoadError.value).toBeTruthy()
+
+    pending.get(9)![0].resolve(group({ id: 9 }))
+    await flushPromises()
+    expect(hook().groupLoadError.value).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('returning to a cached group supersedes a pending fetch for another group', async () => {
+    useAuthStore().user = { id: 7, is_admin: false } as never
+    const pending = deferredApi()
+    const agentRef = ref<{ principal: { type: 'group'; group_id: number } }>({ principal: { type: 'group', group_id: 3 } })
+    const { wrapper, hook } = mountHookRef(agentRef)
+    await flushPromises()
+
+    pending.get(3)![0].resolve(group({ id: 3, my_role: 'owner' }))
+    await flushPromises()
+    expect(useGroupDetailStore().group?.id).toBe(3)
+    expect(hook().canEdit.value).toBe(true)
+
+    agentRef.value = { principal: { type: 'group', group_id: 9 } }
+    await flushPromises()
+    agentRef.value = { principal: { type: 'group', group_id: 3 } }
+    await flushPromises()
+
+    pending.get(9)![0].resolve(group({ id: 9 }))
+    await flushPromises()
+    expect(useGroupDetailStore().group?.id).toBe(3)
     expect(hook().canEdit.value).toBe(true)
     wrapper.unmount()
   })

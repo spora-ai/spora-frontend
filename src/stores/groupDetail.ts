@@ -448,6 +448,16 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     return loadedId === id && group.value !== null
   }
 
+  /**
+   * Re-confirm the cached group as the current one: a fetch still on
+   * the wire for a group the caller has moved away from is superseded
+   * and must not overwrite the cache when it resolves. A cache hit has
+   * no fetch to bump the load sequence, so the revisit itself must.
+   */
+  function supersedePendingDetail(): void {
+    detailLoadSeq++
+  }
+
   function reset(): void {
     // A request still on the wire for the group being left must not
     // resurrect its cache after the reset.
@@ -481,6 +491,7 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     locationsLoading,
     locationsError,
     isLoadedFor,
+    supersedePendingDetail,
     fetchDetail,
     fetchMembers,
     fetchAgents,

@@ -95,15 +95,29 @@ function useAgentGroupLoad(agentRef: Ref<AgentEditPrincipal | null>): AgentGroup
   })
   const groupLoadError = ref<string | null>(null)
 
+  // The newest load owns the error state. A superseded request that
+  // resolves later must neither clear a newer failure nor resurrect one.
+  let latestLoad = 0
+
   async function load(id: number): Promise<void> {
+    const request = ++latestLoad
     if (groupDetail.isLoadedFor(id)) {
+      // A fetch for a group we have moved past can still be on the wire;
+      // the revisit supersedes it so its late response cannot overwrite
+      // this cached group.
+      groupDetail.supersedePendingDetail()
       groupLoadError.value = null
       return
     }
     try {
       await groupDetail.fetchDetail(id)
-      groupLoadError.value = null
+      if (request === latestLoad) {
+        groupLoadError.value = null
+      }
     } catch (e) {
+      if (request !== latestLoad) {
+        return
+      }
       // A failed load leaves the group unresolved, so the agent reads as not
       // editable until the retry succeeds — the server still enforces the
       // boundary either way, but the failure is surfaced instead of presented
