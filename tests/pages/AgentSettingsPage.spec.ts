@@ -88,6 +88,7 @@ const OwnershipStub = {
 import AgentSettingsPage from '@/pages/AgentSettingsPage.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupDetailStore } from '@/stores/groupDetail'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 
 let mountedWrappers: ReturnType<typeof mount>[] = []
 let fetchDetailSpy: MockInstance
@@ -206,6 +207,18 @@ describe('AgentSettingsPage', () => {
     const wrapper = mountPage()
     await flushPromises()
     expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
+  })
+
+  it('shows the global-disabled notice for the owner when editing is switched off', async () => {
+    useRuntimeConfigStore().allowAgentEdit = false
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    const notice = wrapper.find('[data-testid="agent-edit-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('Agent editing is disabled.')
     expect(wrapper.find('.identity-stub').exists()).toBe(true)
   })
 

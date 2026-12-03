@@ -56,7 +56,7 @@ const agentId = computed(() => Number(route.params.id))
  * see them read-only under a notice instead of a redirect. Chat, sending
  * tasks and document upload live on other pages and are untouched.
  */
-const { canEdit, canDelete, groupLoadError, retryGroupLoad } = useAgentPermissions(computed(() => agentStore.currentAgent))
+const { canEdit, canDelete, globalEditDisabled, groupLoadError, retryGroupLoad } = useAgentPermissions(computed(() => agentStore.currentAgent))
 const readOnly = computed(() => !canEdit.value)
 // Deletion has its own grant: a deletion-only member edits nothing but may
 // still delete, so the Danger Zone gets delete-derived read-only.
@@ -137,7 +137,10 @@ watch(
           {{ t('Retry') }}
         </button>
       </div>
-      <AgentEditNotice v-else-if="readOnly" />
+      <AgentEditNotice
+        v-else-if="readOnly"
+        :globally-disabled="globalEditDisabled"
+      />
 
       <!-- `id` falls through to each child's root section, which is what the
            nav anchors and `scroll-mt` offset target. -->

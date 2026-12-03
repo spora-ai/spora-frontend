@@ -8,6 +8,15 @@ import { describe, it, expect } from 'vitest'
 import AgentEditNotice from '@/components/agent/settings/AgentEditNotice.vue'
 
 describe('AgentEditNotice', () => {
+  it('names the administrator switch when editing is globally disabled', () => {
+    const wrapper = mount(AgentEditNotice, { props: { globallyDisabled: true } })
+    const notice = wrapper.find('[data-testid="agent-edit-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('Agent editing is disabled.')
+    expect(notice.text()).toContain('administrator')
+    expect(notice.text()).toContain('Chat')
+  })
+
   it('explains the lock and lists what it covers', () => {
     const wrapper = mount(AgentEditNotice)
     const notice = wrapper.find('[data-testid="agent-edit-notice"]')

@@ -1,6 +1,7 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupDetailStore } from '@/stores/groupDetail'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 import type { Group } from '@/types/principal'
 
 /** The slice of an agent the edit/delete permission depends on. */
@@ -33,7 +34,9 @@ export function resolveAgentEditPermission(
   agent: AgentEditPrincipal | null,
   user: AgentEditUser | null,
   group: Group | null,
+  globalEditAllowed = true,
 ): boolean {
+  if (!globalEditAllowed) return false
   if (user === null) return false
   if (user.is_admin) return true
   const principal = agent?.principal ?? null
@@ -132,18 +135,22 @@ function useAgentGroupLoad(agentRef: Ref<AgentEditPrincipal | null>): AgentGroup
  */
 export function useCanEditAgent(agentRef: Ref<AgentEditPrincipal | null>): {
   canEdit: ComputedRef<boolean>
+  globalEditDisabled: ComputedRef<boolean>
   groupLoadError: Ref<string | null>
   retryGroupLoad: () => Promise<void>
 } {
   const auth = useAuthStore()
   const groupDetail = useGroupDetailStore()
+  const runtimeConfig = useRuntimeConfigStore()
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
     canEdit: computed<boolean>(() => resolveAgentEditPermission(
       agentRef.value,
       auth.user,
       groupDetail.group,
+      runtimeConfig.allowAgentEdit,
     )),
+    globalEditDisabled: computed<boolean>(() => !runtimeConfig.allowAgentEdit),
     groupLoadError,
     retryGroupLoad,
   }
@@ -158,18 +165,22 @@ export function useCanEditAgent(agentRef: Ref<AgentEditPrincipal | null>): {
 export function useAgentPermissions(agentRef: Ref<AgentEditPrincipal | null>): {
   canEdit: ComputedRef<boolean>
   canDelete: ComputedRef<boolean>
+  globalEditDisabled: ComputedRef<boolean>
   groupLoadError: Ref<string | null>
   retryGroupLoad: () => Promise<void>
 } {
   const auth = useAuthStore()
   const groupDetail = useGroupDetailStore()
+  const runtimeConfig = useRuntimeConfigStore()
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
     canEdit: computed<boolean>(() => resolveAgentEditPermission(
       agentRef.value,
       auth.user,
       groupDetail.group,
+      runtimeConfig.allowAgentEdit,
     )),
+    globalEditDisabled: computed<boolean>(() => !runtimeConfig.allowAgentEdit),
     canDelete: computed<boolean>(() => resolveAgentDeletePermission(
       agentRef.value,
       auth.user,

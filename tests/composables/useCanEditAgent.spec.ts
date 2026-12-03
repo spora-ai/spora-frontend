@@ -35,6 +35,11 @@ const othersAgent = { principal: { type: 'user' as const, user_id: 9 } }
 const groupAgent = { principal: { type: 'group' as const, group_id: 3 } }
 
 describe('resolveAgentEditPermission', () => {
+  it('denies everyone when the global edit switch is off', () => {
+    expect(resolveAgentEditPermission(personalAgent, admin, null, false)).toBe(false)
+    expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'owner' }), false)).toBe(false)
+  })
+
   it('denies when nobody is signed in', () => {
     expect(resolveAgentEditPermission(groupAgent, null, group({ my_role: 'owner' }))).toBe(false)
     expect(resolveAgentEditPermission(personalAgent, null, null)).toBe(false)

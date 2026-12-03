@@ -33,7 +33,7 @@ const agentId = computed(() => Number(route.params.id))
  * Same contract as AgentSettingsPage: reachable for every viewer, read-only
  * with a notice for viewers who may not edit.
  */
-const { canEdit, groupLoadError, retryGroupLoad } = useCanEditAgent(computed(() => agentStore.currentAgent))
+const { canEdit, globalEditDisabled, groupLoadError, retryGroupLoad } = useCanEditAgent(computed(() => agentStore.currentAgent))
 const readOnly = computed(() => !canEdit.value)
 
 onMounted(async () => {
@@ -88,7 +88,10 @@ watch(
           {{ t('Retry') }}
         </button>
       </div>
-      <AgentEditNotice v-else-if="readOnly" />
+      <AgentEditNotice
+        v-else-if="readOnly"
+        :globally-disabled="globalEditDisabled"
+      />
       <AgentToolsSection
         :agent="agentStore.currentAgent"
         :agent-id="agentId"
