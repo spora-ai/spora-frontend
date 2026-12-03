@@ -130,6 +130,30 @@ function useAgentGroupLoad(agentRef: Ref<AgentEditPrincipal | null>): AgentGroup
 }
 
 /**
+ * The edit gate both hooks share: the ownership resolution plus the
+ * global SPORA_ALLOW_AGENT_EDIT kill switch. One seam so the two hooks
+ * cannot drift on what "editable" means (and so the identical wiring
+ * does not count as duplicated code).
+ */
+function useAgentEditGate(agentRef: Ref<AgentEditPrincipal | null>): {
+  canEdit: ComputedRef<boolean>
+  globalEditDisabled: ComputedRef<boolean>
+} {
+  const auth = useAuthStore()
+  const groupDetail = useGroupDetailStore()
+  const runtimeConfig = useRuntimeConfigStore()
+  return {
+    canEdit: computed<boolean>(() => resolveAgentEditPermission(
+      agentRef.value,
+      auth.user,
+      groupDetail.group,
+      runtimeConfig.allowAgentEdit,
+    )),
+    globalEditDisabled: computed<boolean>(() => !runtimeConfig.allowAgentEdit),
+  }
+}
+
+/**
  * `true` when the caller may edit the given agent, plus the load-error/retry
  * lifecycle for the owning group's lookup.
  */
@@ -139,18 +163,11 @@ export function useCanEditAgent(agentRef: Ref<AgentEditPrincipal | null>): {
   groupLoadError: Ref<string | null>
   retryGroupLoad: () => Promise<void>
 } {
-  const auth = useAuthStore()
-  const groupDetail = useGroupDetailStore()
-  const runtimeConfig = useRuntimeConfigStore()
+  const { canEdit, globalEditDisabled } = useAgentEditGate(agentRef)
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
-    canEdit: computed<boolean>(() => resolveAgentEditPermission(
-      agentRef.value,
-      auth.user,
-      groupDetail.group,
-      runtimeConfig.allowAgentEdit,
-    )),
-    globalEditDisabled: computed<boolean>(() => !runtimeConfig.allowAgentEdit),
+    canEdit,
+    globalEditDisabled,
     groupLoadError,
     retryGroupLoad,
   }
@@ -171,16 +188,11 @@ export function useAgentPermissions(agentRef: Ref<AgentEditPrincipal | null>): {
 } {
   const auth = useAuthStore()
   const groupDetail = useGroupDetailStore()
-  const runtimeConfig = useRuntimeConfigStore()
+  const { canEdit, globalEditDisabled } = useAgentEditGate(agentRef)
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
-    canEdit: computed<boolean>(() => resolveAgentEditPermission(
-      agentRef.value,
-      auth.user,
-      groupDetail.group,
-      runtimeConfig.allowAgentEdit,
-    )),
-    globalEditDisabled: computed<boolean>(() => !runtimeConfig.allowAgentEdit),
+    canEdit,
+    globalEditDisabled,
     canDelete: computed<boolean>(() => resolveAgentDeletePermission(
       agentRef.value,
       auth.user,
