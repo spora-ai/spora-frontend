@@ -25,8 +25,10 @@ import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent'
 import { useLlmConfigsStore } from '@/stores/llmConfigs'
 import { useFeatureEnabled } from '@/composables/useFeatureEnabled'
+import { useAgentPermissions } from '@/composables/useCanEditAgent'
 import { useToast } from '@/composables/useToast'
 import AgentLayout from '@/components/layout/AgentLayout.vue'
+import AgentEditNotice from '@/components/agent/settings/AgentEditNotice.vue'
 import SettingsSectionNav, {
   type SettingsSectionLink,
 } from '@/components/agent/settings/SettingsSectionNav.vue'
@@ -48,6 +50,17 @@ const featureEnabled = useFeatureEnabled('agent_api')
 const toast = useToast()
 
 const agentId = computed(() => Number(route.params.id))
+
+/**
+ * The settings stay reachable for every viewer; viewers who may not edit
+ * see them read-only under a notice instead of a redirect. Chat, sending
+ * tasks and document upload live on other pages and are untouched.
+ */
+const { canEdit, canDelete, globalEditDisabled, groupLoadError, retryGroupLoad } = useAgentPermissions(computed(() => agentStore.currentAgent))
+const readOnly = computed(() => !canEdit.value)
+// Deletion has its own grant: a deletion-only member edits nothing but may
+// still delete, so the Danger Zone gets delete-derived read-only.
+const deleteReadOnly = computed(() => !canDelete.value)
 
 /**
  * The nav order and the template's fall-through `id`s are two declarations of
@@ -104,6 +117,31 @@ watch(
     >
       <SettingsSectionNav :sections="sections" />
 
+      <!-- A failed group lookup is not a confirmed denial: surface the error
+           and let the operator retry instead of reading as read-only. -->
+      <div
+        v-if="groupLoadError"
+        role="alert"
+        data-testid="agent-permission-error"
+        class="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 flex items-center justify-between gap-3"
+      >
+        <p class="text-sm text-destructive">
+          {{ groupLoadError }}
+        </p>
+        <button
+          type="button"
+          data-testid="agent-permission-retry"
+          class="shrink-0 inline-flex h-8 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium"
+          @click="retryGroupLoad"
+        >
+          {{ t('Retry') }}
+        </button>
+      </div>
+      <AgentEditNotice
+        v-else-if="readOnly"
+        :globally-disabled="globalEditDisabled"
+      />
+
       <!-- `id` falls through to each child's root section, which is what the
            nav anchors and `scroll-mt` offset target. -->
       <div class="flex flex-col gap-8">
@@ -112,46 +150,54 @@ watch(
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentLlmSection
           id="llm"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentToolsSpeechSection
           id="speech"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentProfilePictureSection
           id="picture"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentNotesSection
           id="notes"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentOwnershipSection
           id="ownership"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
+          :read-only="readOnly"
         />
         <AgentApiKeysSection
           id="api-keys"
           class="scroll-mt-24"
           :agent-id="agentId"
+          :read-only="readOnly"
         />
         <AgentDangerZone
           id="danger"
           class="scroll-mt-24"
           :agent="agentStore.currentAgent"
           :agent-id="agentId"
+          :read-only="deleteReadOnly"
         />
       </div>
     </main>

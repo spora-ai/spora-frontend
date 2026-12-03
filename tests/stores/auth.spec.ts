@@ -394,6 +394,29 @@ describe('useAuthStore', () => {
       expect(store.user?.profile_picture).toBeNull()
     })
 
+    it('console and creation helpers derive from is_admin and roles', async () => {
+      const store = useAuthStore()
+      store.user = null
+      expect(store.canAccessConsole).toBe(false)
+      expect(store.canCreateGroup).toBe(false)
+      expect(store.canCreateAgent).toBe(false)
+
+      store.user = { id: 1, email: 'a@x', username: 'a', name: 'A', is_admin: true, roles: [], verified: true }
+      expect(store.canAccessConsole).toBe(true)
+      expect(store.canCreateGroup).toBe(true)
+      expect(store.canCreateAgent).toBe(true)
+
+      store.user = { id: 2, email: 'b@x', username: 'b', name: 'B', is_admin: false, roles: ['CONSOLE'], verified: true }
+      expect(store.canAccessConsole).toBe(true)
+      expect(store.canCreateGroup).toBe(false)
+      expect(store.canCreateAgent).toBe(false)
+
+      store.user = { id: 3, email: 'c@x', username: 'c', name: 'C', is_admin: false, roles: ['CREATE_GROUP', 'CREATE_AGENT'], verified: true }
+      expect(store.canAccessConsole).toBe(false)
+      expect(store.canCreateGroup).toBe(true)
+      expect(store.canCreateAgent).toBe(true)
+    })
+
     it('uploadProfilePicture is a no-op on the store when the user is null', async () => {
       const picture = {
         kind: 'image' as const,

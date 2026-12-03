@@ -9,7 +9,9 @@ import {
   buildIdentityPayload,
   buildLlmSettingsPayload,
   clampMaxSteps,
+  resolveAgentSaveError,
 } from '@/composables/useAgentSettingsForm'
+import { ApiError } from '@/api/client'
 import {
   categoryLabel,
   groupToolsByCategory,
@@ -243,6 +245,25 @@ describe('useAgentSettingsForm', () => {
       expect(clampMaxSteps(100, undefined)).toBe(100)
       expect(clampMaxSteps(100, null)).toBe(100)
       expect(clampMaxSteps(100, 0)).toBe(100)
+    })
+  })
+
+  describe('resolveAgentSaveError', () => {
+    it('prefers the permission sentence on a 403', () => {
+      expect(
+        resolveAgentSaveError(new ApiError('raw', 'FORBIDDEN', 403), 'forbidden', 'fallback'),
+      ).toBe('forbidden')
+    })
+
+    it('keeps the server message on a non-403 ApiError', () => {
+      expect(
+        resolveAgentSaveError(new ApiError('server said no', 'BAD', 400), 'forbidden', 'fallback'),
+      ).toBe('server said no')
+    })
+
+    it('falls back for anything that is not an ApiError', () => {
+      expect(resolveAgentSaveError(new Error('boom'), 'forbidden', 'fallback')).toBe('fallback')
+      expect(resolveAgentSaveError('nope', 'forbidden', 'fallback')).toBe('fallback')
     })
   })
 

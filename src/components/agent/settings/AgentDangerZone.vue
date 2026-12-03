@@ -16,10 +16,13 @@ interface Agent {
   name: string
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const emit = defineEmits<{
   deleted: []
@@ -31,6 +34,7 @@ const confirmName = ref('')
 const error = ref<string | null>(null)
 
 async function deleteAgent(): Promise<void> {
+  if (props.readOnly) return
   if (confirmName.value !== props.agent.name) return
   error.value = null
   deleting.value = true
@@ -62,7 +66,8 @@ async function deleteAgent(): Promise<void> {
         id="delete-confirm"
         v-model="confirmName"
         type="text"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        :disabled="readOnly"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
       >
     </div>
     <p
@@ -77,7 +82,7 @@ async function deleteAgent(): Promise<void> {
       <button
         data-testid="delete-agent"
         @click="deleteAgent"
-        :disabled="deleting || confirmName !== agent.name"
+        :disabled="readOnly || deleting || confirmName !== agent.name"
         class="inline-flex h-9 items-center justify-center rounded-lg bg-destructive px-4 text-sm font-medium text-destructive-foreground shadow transition-colors hover:bg-destructive/90 disabled:pointer-events-none disabled:opacity-50"
         type="button"
       >

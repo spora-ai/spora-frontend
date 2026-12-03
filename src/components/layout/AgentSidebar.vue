@@ -18,6 +18,7 @@ import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent'
 import { useAuthStore } from '@/stores/auth'
 import { useCreateAgentDialogStore } from '@/stores/createAgentDialog'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 import { Icon } from '@spora-ai/components/icons'
 import { Avatar } from '@spora-ai/components/avatar'
 import type { Agent } from '@/types/agent'
@@ -38,11 +39,18 @@ const { t } = useI18n()
 const agentStore = useAgentStore()
 const authStore = useAuthStore()
 const createAgentDialog = useCreateAgentDialogStore()
+const runtimeConfig = useRuntimeConfigStore()
 
 const attrs = useAttrs()
 const activeAgentId = computed(() => props.agentId)
 
 const callerId = computed<number | null>(() => authStore.user?.id ?? null)
+
+const isAdmin = computed(() => authStore.user?.is_admin === true)
+
+const canCreateAgent = computed<boolean>(
+  () => authStore.canCreateAgent === true && (isAdmin.value || runtimeConfig.allowAgentCreation === true),
+)
 
 interface AgentBucket {
   key: string
@@ -188,6 +196,7 @@ const closeSidebar = (): void => {
       <span class="text-sm font-semibold text-foreground">{{ t('Agents') }}</span>
       <div class="flex items-center gap-1">
         <button
+          v-if="canCreateAgent"
           @click="openCreateDialog"
           class="flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           :title="t('New Agent')"

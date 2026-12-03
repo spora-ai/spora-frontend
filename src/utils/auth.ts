@@ -22,6 +22,9 @@ export async function fetchConfig(): Promise<ApiConfig> {
   return {
     allow_registration: store.allowRegistration,
     allow_group_creation: store.allowGroupCreation,
+    allow_agent_creation: store.allowAgentCreation,
+    allow_agent_edit: store.allowAgentEdit,
+    allow_agent_deletion: store.allowAgentDeletion,
     plugin_install_enabled: store.pluginInstallEnabled,
     plugin_catalog_enabled: store.pluginCatalogEnabled,
     agent_api_enabled: store.agentApiEnabled,

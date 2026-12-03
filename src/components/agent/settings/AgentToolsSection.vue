@@ -27,6 +27,7 @@ import { useToolSettings, type ToolSchema, type ToolStatus, normalizeToolSchema 
 import { useBundledSkills } from '@/composables/useBundledSkills'
 import { categoryLabel, groupToolsByCategory, sortCategoryKeys } from '@/utils/toolCategories'
 import { ApiError, api } from '@/api/client'
+import { resolveAgentSaveError } from '@/composables/useAgentSettingsForm'
 import { Icon } from '@spora-ai/components/icons'
 import Toggle from '@/components/ui/Toggle.vue'
 import type { SkillListResponse, SkillSummary } from '@/types/skill'
@@ -48,10 +49,13 @@ interface Agent {
   principal_id?: number | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const agentStore = useAgentStore()
 const toolSettings = useToolSettings(props.agentId)
@@ -373,50 +377,59 @@ function otherToolsAlsoRecommend(slug: string, excludingToolName: string): boole
   )
 }
 
+async function enableBundledSkillBranch(slug: string): Promise<void> {
+  // Toggle ON: ensure SkillTool is enabled (no-op if already on) then add
+  // the slug. SkillTool stays on even if the operator later toggles this one
+  // off — other tools / operators may still need it.
+  if (!enabledToolNames.value.has(SKILL_TOOL_NAME)) {
+    await agentStore.enableTool(props.agentId, SKILL_TOOL_NAME)
+    enabledToolNames.value.add(SKILL_TOOL_NAME)
+    const newStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
+    if (newStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = newStatus
+    await loadOperationOverrides()
+  }
+  await bundledSkills.addSkillsToAllowlist([slug])
+  await loadBundledSkills()
+  // Re-fetch SkillTool's status so its card stops showing the "Missing
+  // config / has credentials to configure" badge — the per-agent override
+  // we just wrote covers the required `allowed_skills` setting, so
+  // `missing_required` and `can_enable` now reflect a satisfied cascade.
+  const refreshedSkillStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
+  if (refreshedSkillStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = refreshedSkillStatus
+}
+
+async function disableBundledSkillBranch(slug: string): Promise<void> {
+  // Toggle OFF: remove just this slug. SkillTool stays enabled — other
+  // bundled skills (including the other ones this same tool recommends, or
+  // skills from sibling tools) may still need it. The parent-tool disable
+  // path takes care of cascading a full SkillTool disable when the operator
+  // actually wants to drop everything.
+  await bundledSkills.removeSkillsFromAllowlist([slug])
+  await loadBundledSkills()
+  // Re-fetch SkillTool's status so its card reflects the new allowlist
+  // (e.g. switches to "Missing config" if the operator toggled off the last
+  // slug). Without this, the card would show the pre-toggle status until the
+  // next full page reload.
+  const refreshedSkillStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
+  if (refreshedSkillStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = refreshedSkillStatus
+}
+
 async function toggleBundledSkill(
   tool: ToolSchema,
   slug: string,
   value: boolean,
 ): Promise<void> {
+  if (props.readOnly) return
   bundledSkillsLoading.value[tool.tool_name] = true
   error.value = null
   try {
     if (value) {
-      // Toggle ON: ensure SkillTool is enabled (no-op if already on) then add
-      // the slug. SkillTool stays on even if the operator later toggles this one
-      // off — other tools / operators may still need it.
-      if (!enabledToolNames.value.has(SKILL_TOOL_NAME)) {
-        await agentStore.enableTool(props.agentId, SKILL_TOOL_NAME)
-        enabledToolNames.value.add(SKILL_TOOL_NAME)
-        const newStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
-        if (newStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = newStatus
-        await loadOperationOverrides()
-      }
-      await bundledSkills.addSkillsToAllowlist([slug])
-      await loadBundledSkills()
-      // Re-fetch SkillTool's status so its card stops showing the "Missing
-      // config / has credentials to configure" badge — the per-agent override
-      // we just wrote covers the required `allowed_skills` setting, so
-      // `missing_required` and `can_enable` now reflect a satisfied cascade.
-      const refreshedSkillStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
-      if (refreshedSkillStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = refreshedSkillStatus
-      return
+      await enableBundledSkillBranch(slug)
+    } else {
+      await disableBundledSkillBranch(slug)
     }
-    // Toggle OFF: remove just this slug. SkillTool stays enabled — other
-    // bundled skills (including the other ones this same tool recommends, or
-    // skills from sibling tools) may still need it. The parent-tool disable
-    // path takes care of cascading a full SkillTool disable when the operator
-    // actually wants to drop everything.
-    await bundledSkills.removeSkillsFromAllowlist([slug])
-    await loadBundledSkills()
-    // Re-fetch SkillTool's status so its card reflects the new allowlist
-    // (e.g. switches to "Missing config" if the operator toggled off the last
-    // slug). Without this, the card would show the pre-toggle status until the
-    // next full page reload.
-    const refreshedSkillStatus = await toolSettings.getToolStatus(SKILL_TOOL_NAME)
-    if (refreshedSkillStatus !== null) toolStatusMap.value[SKILL_TOOL_NAME] = refreshedSkillStatus
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to update bundled skills.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to update bundled skills.'))
     await loadBundledSkills()
   } finally {
     bundledSkillsLoading.value[tool.tool_name] = false
@@ -462,7 +475,7 @@ async function disableToolBranch(toolName: string): Promise<void> {
     await bundledSkills.removeSkillsFromAllowlist(uniqueSlugs)
     await loadBundledSkills()
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to update bundled skills.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to update bundled skills.'))
   }
   // Reflect the new allowlist state in the SkillTool card so the operator sees
   // the missing-required badge immediately if the unique slugs were the only
@@ -514,6 +527,7 @@ async function enableToolBranch(toolName: string): Promise<void> {
 }
 
 async function toggleTool(toolName: string): Promise<void> {
+  if (props.readOnly) return
   savingTool.value[toolName] = true
   error.value = null
   try {
@@ -523,18 +537,20 @@ async function toggleTool(toolName: string): Promise<void> {
       await enableToolBranch(toolName)
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to update tool.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to update tool.'))
   } finally {
     savingTool.value[toolName] = false
   }
 }
 
 function setUpAndEnable(toolName: string): void {
+  if (props.readOnly) return
   pendingEnableAfterConfig.value = toolName
   configuringTool.value = toolName
 }
 
 async function toggleOperationEnabled(toolName: string, operationName: string): Promise<void> {
+  if (props.readOnly) return
   savingOperation.value[toolName] = true
   error.value = null
   const prev = operationStates.value[toolName]?.[operationName]
@@ -549,7 +565,7 @@ async function toggleOperationEnabled(toolName: string, operationName: string): 
       requiresApproval: prev?.requiresApproval ?? true,
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to update operation.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to update operation.'))
     if (operationStates.value[toolName]?.[operationName]) {
       operationStates.value[toolName][operationName] = prev
     }
@@ -559,6 +575,7 @@ async function toggleOperationEnabled(toolName: string, operationName: string): 
 }
 
 async function toggleOperationAutoApprove(toolName: string, operationName: string): Promise<void> {
+  if (props.readOnly) return
   savingOperation.value[toolName] = true
   error.value = null
   const prev = operationStates.value[toolName]?.[operationName]
@@ -576,7 +593,7 @@ async function toggleOperationAutoApprove(toolName: string, operationName: strin
       requiresApproval: newRequiresApproval,
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to update operation auto-approve.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to update operation auto-approve.'))
     if (operationStates.value[toolName]?.[operationName]) {
       operationStates.value[toolName][operationName] = prev
     }
@@ -611,7 +628,7 @@ async function onToolSaved(toolName: string): Promise<void> {
     }
     await loadOperationOverrides()
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to enable tool after configuration.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to enable tool after configuration.'))
   }
 }
 </script>
@@ -711,7 +728,7 @@ async function onToolSaved(toolName: string): Promise<void> {
                 v-if="gap.state === 'not-activated'"
                 size="sm"
                 :model-value="false"
-                :disabled="savingTool[gap.toolName] ?? false"
+                :disabled="readOnly || (savingTool[gap.toolName] ?? false)"
                 :title="t('Enable {name} on this agent', { name: gap.displayName })"
                 data-testid="skill-declared-tool-enable"
                 @update:model-value="() => toggleTool(gap.toolName)"
@@ -720,7 +737,8 @@ async function onToolSaved(toolName: string): Promise<void> {
                 v-else-if="gap.state === 'unconfigured'"
                 type="button"
                 data-testid="skill-declared-tool-setup"
-                class="inline-flex h-7 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50"
+                :disabled="readOnly"
+                class="inline-flex h-7 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50 disabled:opacity-50"
                 :title="t('Set up {name}, which is on but still missing settings', { name: gap.displayName })"
                 @click="setUpAndEnable(gap.toolName)"
               >
@@ -786,8 +804,9 @@ async function onToolSaved(toolName: string): Promise<void> {
         :enabled-skill-slugs="enabledSkillSlugsByToolName[tool.tool_name] ?? []"
         :bundled-skills-available="isSkillToolRegistered"
         :bundled-skills-loading="bundledSkillsLoading[tool.tool_name] ?? false"
+        :read-only="readOnly"
         @toggle="toggleTool(tool.tool_name)"
-        @open-config="configuringTool = tool.tool_name"
+        @open-config="configuringTool = readOnly ? null : tool.tool_name"
         @set-up-and-enable="setUpAndEnable(tool.tool_name)"
         @toggle-operation-enabled="(op) => toggleOperationEnabled(tool.tool_name, op)"
         @toggle-operation-auto-approve="(op) => toggleOperationAutoApprove(tool.tool_name, op)"

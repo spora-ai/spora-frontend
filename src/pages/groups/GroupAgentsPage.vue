@@ -19,6 +19,7 @@ import { activeLocale } from '@/utils/locale'
 import { usePrincipalsStore } from '@/stores/principals'
 import { useAuthStore } from '@/stores/auth'
 import { useCreateAgentDialogStore } from '@/stores/createAgentDialog'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 import { useToast } from '@/composables/useToast'
 import { api, ApiError } from '@/api/client'
 import Modal from '@/components/Modal.vue'
@@ -38,10 +39,22 @@ const detailStore = useGroupDetailStore()
 const principalsStore = usePrincipalsStore()
 const authStore = useAuthStore()
 const createDialog = useCreateAgentDialogStore()
+const runtimeConfig = useRuntimeConfigStore()
 const toast = useToast()
 const router = useRouter()
 
 const groupId = computed<number>(() => detailStore.group?.id ?? 0)
+
+const isAdmin = computed(() => authStore.user?.is_admin === true)
+
+const isGroupManager = computed<boolean>(() => ['owner', 'admin'].includes(detailStore.group?.my_role ?? ''))
+const canCreateAgent = computed<boolean>(() => {
+  if (!runtimeConfig.allowAgentCreation && !isAdmin.value) return false
+  if (isAdmin.value || isGroupManager.value) return authStore.canCreateAgent === true || isAdmin.value
+  // Ordinary members of a group that opted in can create group agents without
+  // the personal CREATE_AGENT bit; the server enforces the same split.
+  return detailStore.group?.allow_member_agent_creation === true
+})
 
 onMounted(async () => {
   if (groupId.value === 0) return
@@ -135,7 +148,7 @@ function formatDate(iso: string | undefined): string {
         </p>
       </div>
       <button
-        v-if="groupId > 0 && detailStore.group?.principal_id !== undefined"
+        v-if="canCreateAgent && groupId > 0 && detailStore.group?.principal_id !== undefined"
         type="button"
         class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90 shrink-0"
         @click="onNewAgent"

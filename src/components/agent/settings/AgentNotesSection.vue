@@ -8,11 +8,12 @@
  * payload and field set differ.
  */
 import { computed, ref, useId, watch } from 'vue'
-import { ApiError, api } from '@/api/client'
+import { api } from '@/api/client'
 import {
   buildInitialIdentityForm,
   buildIdentityPayload,
   clampMaxSteps,
+  resolveAgentSaveError,
   type IdentityForm,
 } from '@/composables/useAgentSettingsForm'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
@@ -47,10 +48,13 @@ interface Agent {
   notes?: string | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const form = ref<IdentityForm>(buildInitialIdentityForm(props.agent, publishedMaxAgentSteps.value))
 const saving = ref(false)
@@ -76,6 +80,7 @@ watch(publishedMaxAgentSteps, (limit) => {
 })
 
 async function save(): Promise<void> {
+  if (props.readOnly) return
   error.value = null
   saved.hide()
   saving.value = true
@@ -86,7 +91,7 @@ async function save(): Promise<void> {
     )
     saved.show(2000)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to save.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to save.'))
   } finally {
     saving.value = false
   }
@@ -114,6 +119,7 @@ async function save(): Promise<void> {
         :id="notesId"
         v-model="form.notes"
         :rows="12"
+        :disabled="readOnly"
         :placeholder="t('Markdown notes (headings, lists, links)…')"
       />
     </div>
@@ -135,7 +141,7 @@ async function save(): Promise<void> {
       <button
         data-testid="save-notes"
         @click="save"
-        :disabled="saving"
+        :disabled="readOnly || saving"
         class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         type="button"
       >

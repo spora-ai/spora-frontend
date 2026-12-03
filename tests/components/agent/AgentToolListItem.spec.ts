@@ -18,6 +18,30 @@ const makeTool = (overrides: Partial<ToolSchema> = {}): ToolSchema => ({
 })
 
 describe('AgentToolListItem', () => {
+  describe('read-only', () => {
+    it('disables the enable toggle, configure and setup controls', () => {
+      const toolWithOps = makeTool({
+        operations: [{ name: 'search', description: 'Search', operator_description: 'Search', enabledByDefault: true, requiresApprovalByDefault: true }],
+      })
+      const wrapper = mount(AgentToolListItem, {
+        props: { tool: toolWithOps, enabled: true, saving: false, readOnly: true },
+      })
+      const toggles = wrapper.findAll('button[role="switch"]')
+      expect(toggles.length).toBeGreaterThan(0)
+      for (const toggle of toggles) {
+        expect(toggle.attributes('disabled')).toBeDefined()
+      }
+      expect(wrapper.find('[data-testid="configure"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('keeps the tool name visible', () => {
+      const wrapper = mount(AgentToolListItem, {
+        props: { tool: makeTool({ display_name: 'Web Search' }), enabled: false, saving: false, readOnly: true },
+      })
+      expect(wrapper.text()).toContain('Web Search')
+    })
+  })
+
   describe('renders correctly', () => {
     it('shows tool display_name when available', () => {
       const wrapper = mount(AgentToolListItem, {

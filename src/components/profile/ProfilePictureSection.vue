@@ -60,8 +60,14 @@ const props = withDefaults(defineProps<{
   upload?: UploadFn
   remove: () => Promise<void>
   showArchetypeTab?: boolean
+  /**
+   * Read-only viewer: the editing tabs render nothing, so the picture
+   * stays inspectable without offering any mutation.
+   */
+  readOnly?: boolean
 }>(), {
   showArchetypeTab: true,
+  readOnly: false,
   commit: undefined,
   upload: undefined,
 })
@@ -140,6 +146,7 @@ async function pickPalette(palette: string): Promise<void> {
 }
 
 async function commitPatch(patch: ProfilePicturePatch): Promise<void> {
+  if (props.readOnly) return
   if (props.commit === undefined) return
   saving.value = true
   lastError.value = null
@@ -162,6 +169,7 @@ function onFileChange(event: Event): void {
 }
 
 async function uploadImage(): Promise<void> {
+  if (props.readOnly) return
   const file = pendingFile.value
   if (file === null || props.upload === undefined) return
   uploading.value = true
@@ -179,6 +187,7 @@ async function uploadImage(): Promise<void> {
 }
 
 async function removeImage(): Promise<void> {
+  if (props.readOnly) return
   removing.value = true
   lastError.value = null
   try {
@@ -247,7 +256,7 @@ function archetypeLabel(archetype: ArchetypeKey): string {
     </div>
 
     <div
-      v-if="showArchetypeTab"
+      v-if="!readOnly && showArchetypeTab"
       role="tablist"
       class="flex items-center gap-1 border-b border-border"
     >
@@ -286,7 +295,7 @@ function archetypeLabel(archetype: ArchetypeKey): string {
     </div>
 
     <div
-      v-if="activeTab === 'avatar'"
+      v-if="!readOnly && activeTab === 'avatar'"
       role="tabpanel"
       :aria-labelledby="tabAvatarId"
       class="flex flex-col gap-5"
@@ -390,7 +399,7 @@ function archetypeLabel(archetype: ArchetypeKey): string {
     </div>
 
     <div
-      v-else
+      v-else-if="!readOnly"
       role="tabpanel"
       :aria-labelledby="tabImageId"
       class="flex flex-col gap-3"

@@ -86,25 +86,8 @@ function openEdit(user: User): void {
   editingUser.value = user
 }
 
-// Role toggling (admin only)
-
-const togglingRole = ref<number | null>(null)
-
-async function toggleAdminRole(user: User): Promise<void> {
-  const isAdmin = user.roles.includes('ADMIN')
-  togglingRole.value = user.id
-  try {
-    if (isAdmin) {
-      await usersStore.revokeRole(user.id, 'ADMIN')
-    } else {
-      await usersStore.grantRole(user.id, 'ADMIN')
-    }
-  } catch (e) {
-    toast.error(e instanceof ApiError ? e.message : t('Failed to update role.'))
-  } finally {
-    togglingRole.value = null
-  }
-}
+// Role changes happen in the edit dialog: the row badges are read-only so
+// growing role sets stay legible instead of adding one shortcut per role.
 
 // Verified toggling
 
@@ -215,8 +198,20 @@ function isOwnAccount(user: User): boolean {
                   v-if="user.roles.includes('ADMIN')"
                   class="inline-flex items-center rounded-full bg-primary/10 text-primary text-xs font-medium px-2 py-0.5"
                 >{{ t('Admin') }}</span>
+                <span
+                  v-if="user.roles.includes('CONSOLE')"
+                  class="inline-flex items-center rounded-full bg-primary/10 text-primary text-xs font-medium px-2 py-0.5"
+                >{{ t('Console') }}</span>
+                <span
+                  v-if="user.roles.includes('CREATE_GROUP')"
+                  class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5"
+                >{{ t('Create group') }}</span>
+                <span
+                  v-if="user.roles.includes('CREATE_AGENT')"
+                  class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5"
+                >{{ t('Create agent') }}</span>
                 <template
-                  v-for="role in user.roles.filter(r => r !== 'ADMIN' && r !== 'SUSPENDED')"
+                  v-for="role in user.roles.filter(r => r !== 'ADMIN' && r !== 'SUSPENDED' && r !== 'CONSOLE' && r !== 'CREATE_GROUP' && r !== 'CREATE_AGENT')"
                   :key="role"
                 >
                   <span class="inline-flex items-center rounded-full bg-muted text-muted-foreground text-xs font-medium px-2 py-0.5">
@@ -256,25 +251,6 @@ function isOwnAccount(user: User): boolean {
             </td>
             <td class="px-4 py-3">
               <div class="flex items-center gap-1 justify-end">
-                <button
-                  @click="toggleAdminRole(user)"
-                  :disabled="togglingRole === user.id || isOwnAccount(user)"
-                  :title="isOwnAccount(user) ? t('Cannot change your own admin role') : user.roles.includes('ADMIN') ? t('Revoke Admin') : t('Grant Admin')"
-                  class="flex items-center justify-center h-7 w-7 rounded-lg text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                  type="button"
-                >
-                  <Icon
-                    v-if="user.roles.includes('ADMIN')"
-                    name="shield-check"
-                    class="h-4 w-4"
-                  />
-                  <Icon
-                    v-else
-                    name="user-plus"
-                    class="h-4 w-4"
-                  />
-                </button>
-
                 <button
                   @click="openEdit(user)"
                   :title="t('Edit user')"

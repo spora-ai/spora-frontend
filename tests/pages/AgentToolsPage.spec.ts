@@ -22,7 +22,8 @@ vi.mock('vue-router', () => ({
 
 const fetchAgentsMock = vi.fn().mockResolvedValue(undefined)
 const fetchAgentMock = vi.fn().mockResolvedValue(undefined)
-const currentAgentRef = ref<{ id: number; name: string } | null>(null)
+type TestAgent = { id: number; name: string; principal?: { id: number; type: 'user'; name: string; user_id: number } | null }
+const currentAgentRef = ref<TestAgent | null>(null)
 vi.mock('@/stores/agent', () => ({
   useAgentStore: () => ({
     get currentAgent() { return currentAgentRef.value },
@@ -59,11 +60,15 @@ const ToolsStub = {
 }
 
 import AgentToolsPage from '@/pages/AgentToolsPage.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useGroupDetailStore } from '@/stores/groupDetail'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 
 let mountedWrappers: ReturnType<typeof mount>[] = []
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  vi.spyOn(useGroupDetailStore(), 'fetchDetail').mockReset()
   currentAgentRef.value = null
   fetchAgentsMock.mockClear()
   fetchAgentMock.mockClear()
@@ -118,6 +123,52 @@ describe('AgentToolsPage', () => {
     await flushPromises()
     expect(wrapper.find('.tools-stub').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Loading')
+  })
+
+  it('shows the edit notice for a viewer who cannot edit', async () => {
+    currentAgentRef.value = { id: 42, name: 'Loaded' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(true)
+    // The tools section still renders (read-only), not a redirect.
+    expect(wrapper.find('.tools-stub').exists()).toBe(true)
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('hides the edit notice for the personal-agent owner', async () => {
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('.tools-stub').exists()).toBe(true)
+  })
+
+  it('shows the global-disabled notice for the owner when editing is switched off', async () => {
+    useRuntimeConfigStore().allowAgentEdit = false
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    const notice = wrapper.find('[data-testid="agent-edit-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('Agent editing is disabled.')
+    expect(wrapper.find('.tools-stub').exists()).toBe(true)
+  })
+
+  it('shows the group-load error with a retry instead of a denial notice', async () => {
+    const fetchSpy = vi.mocked(useGroupDetailStore().fetchDetail)
+    fetchSpy.mockRejectedValueOnce(new Error('group boom'))
+    currentAgentRef.value = {
+      id: 42,
+      name: 'Loaded',
+      principal: { id: 1, type: 'group' as never, name: 'Team', user_id: 7, group_id: 3 },
+    } as never
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-permission-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-permission-retry"]').exists()).toBe(true)
   })
 
   it('does not navigate away when currentAgent starts null on mount', async () => {

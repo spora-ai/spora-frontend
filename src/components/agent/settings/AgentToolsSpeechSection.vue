@@ -21,7 +21,7 @@ import { useSpeechCapability } from '@/composables/useSpeechCapability'
 import { useToast } from '@/composables/useToast'
 import AgentSpeechConfigModal from '@/components/agent/AgentSpeechConfigModal.vue'
 import { Icon } from '@spora-ai/components/icons'
-import { ApiError } from '@/api/client'
+import { resolveAgentSaveError } from '@/composables/useAgentSettingsForm'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -37,10 +37,13 @@ interface Agent {
   speech_driver_config_id?: number | null
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
   agentId: number
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const store = useSpeechProviderConfigsStore()
 const agentStore = useAgentStore()
@@ -218,6 +221,7 @@ const cascadeBadge = computed<BadgeMeta>(() => {
 // refresh the cache, so re-fetch here; the `selectedConfigId` watcher then writes
 // the FK to the freshly-loaded row.
 async function onSpeechCreated(config: SpeechProviderConfig): Promise<void> {
+  if (props.readOnly) return
   // Also refresh the provider schema so the create modal's class dropdown
   // reflects newly-registered STT classes; `store.providers` is otherwise
   // fetched once in `ensure()` and never refreshed.
@@ -233,6 +237,7 @@ async function onSpeechCreated(config: SpeechProviderConfig): Promise<void> {
 // round-trip carries the canonical row back, so `agentStore.currentAgent` and
 // the `agentOverride` computed re-evaluate on their own.
 async function persistConfigSelection(configId: number | null): Promise<void> {
+  if (props.readOnly) return
   error.value = null
   const previousId = lastPersistedConfigId.value
   try {
@@ -245,7 +250,7 @@ async function persistConfigSelection(configId: number | null): Promise<void> {
       toast.success(t('Agent speech override saved.'))
     }
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : t('Failed to save agent override.')
+    error.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to save agent override.'))
     // Roll the dropdown back so the UI reflects the server's truth.
     selectedConfigId.value = previousId
   }
@@ -363,7 +368,8 @@ watch(
         <button
           type="button"
           data-testid="agent-speech-create"
-          class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
+          :disabled="readOnly"
+          class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90 disabled:opacity-50"
           @click="showCreate = true"
         >
           <Icon
@@ -391,7 +397,8 @@ watch(
           <select
             id="agent-speech-config"
             v-model="selectedConfigId"
-            class="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+            :disabled="readOnly"
+            class="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm disabled:opacity-50"
             data-testid="agent-speech-config-select"
           >
             <option :value="null">
@@ -409,7 +416,8 @@ watch(
         <button
           type="button"
           data-testid="agent-speech-create"
-          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+          :disabled="readOnly"
+          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
           @click="showCreate = true"
         >
           {{ t('+ New') }}

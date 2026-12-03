@@ -54,18 +54,17 @@ const headerSubtitle = computed(() =>
 )
 
 /**
- * Create-group affordance: visible to admins unconditionally, and to non-admins
- * when `runtimeConfig.allowGroupCreation` is true (the
- * `SPORA_ALLOW_GROUP_CREATION` env flag is open by default; operators who want
- * the strict admin-only model set it to false). Server enforces the gate
- * independently — the UI check is purely cosmetic. Guests never see the button
- * even if `allowGroupCreation` is true — the router would normally redirect
- * them to /login before the page mounts, but the explicit `auth.user` check
+ * Create-group affordance: visible when the per-user `canCreateGroup`
+ * derivation holds and the global switch is on (admins keep it even with
+ * the global switch off — the server's AdminMiddleware path). The server
+ * enforces both gates independently; this check is purely cosmetic.
+ * Guests never see the button — the router would normally redirect them
+ * to /login before the page mounts, but the explicit `auth.user` check
  * keeps the gate defensive against mount-time races.
  */
 const canCreate = computed<boolean>(
   () =>
-    authStore.user !== null &&
+    authStore.canCreateGroup === true &&
     (isAdmin.value || runtimeConfig.allowGroupCreation === true),
 )
 

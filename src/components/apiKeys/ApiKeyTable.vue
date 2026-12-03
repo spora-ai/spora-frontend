@@ -37,6 +37,11 @@ const props = defineProps<{
    * section's warning says why it is gone. Listing and revoking are not gated.
    */
   canCreate: boolean;
+  /**
+   * Read-only viewer: create and revoke controls render nothing, so the
+   * keys stay listable without offering any mutation.
+   */
+  readOnly?: boolean;
 }>();
 
 const store = useApiKeysStore();
@@ -62,6 +67,10 @@ watch(
 );
 
 async function onCreate(name: string): Promise<void> {
+  if (props.readOnly) {
+    showCreate.value = false;
+    return;
+  }
   try {
     await store.createKey(props.scope, props.targetId, { name });
     showCreate.value = false;
@@ -102,6 +111,7 @@ async function onDelete(key: ApiKey): Promise<void> {
   );
 
   if (!confirmed) return;
+  if (props.readOnly) return;
 
   try {
     await store.deleteKey(props.scope, props.targetId, key.id);
@@ -124,7 +134,7 @@ function formatDate(value: string | null): string {
       <!-- Heading and explanation belong to the section that hosts this
            table; repeated here they rendered "API keys" twice on the page. -->
       <button
-        v-if="props.canCreate"
+        v-if="props.canCreate && !props.readOnly"
         data-testid="new-api-key"
         class="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition-opacity"
         type="button"
@@ -191,6 +201,7 @@ function formatDate(value: string | null): string {
           </td>
           <td class="px-3 py-2 text-right">
             <button
+              v-if="!props.readOnly"
               :data-testid="`revoke-api-key-${key.id}`"
               class="rounded-lg px-2 py-1 text-sm text-destructive hover:bg-destructive/10 transition-colors"
               type="button"

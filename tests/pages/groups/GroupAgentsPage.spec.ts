@@ -18,7 +18,7 @@ const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning:
 vi.mock('@/composables/useToast', () => ({ useToast: () => toastMock }))
 
 interface DetailMock {
-  group: { id: number; name: string; description: string | null; principal_id: number; my_role?: string } | null
+  group: { id: number; name: string; description: string | null; principal_id: number; my_role?: string; allow_member_agent_creation?: boolean } | null
   members: Array<unknown>
   agents: Array<{ id: number; name: string; created_at?: string }>
   toolSettings: Array<unknown>
@@ -29,7 +29,7 @@ interface DetailMock {
 
 function freshDetail(): DetailMock {
   return {
-    group: { id: 1, name: 'Eng', description: null, principal_id: 10 },
+    group: { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false },
     members: [],
     agents: [],
     toolSettings: [],
@@ -58,11 +58,19 @@ vi.mock('@/stores/principals', () => ({
   }),
 }))
 
-const authUserRef = ref<{ id: number; email: string; is_admin: boolean } | null>(null)
+const authUserRef = ref<{ id: number; email: string; is_admin: boolean; roles: string[] } | null>(null)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     get user() { return authUserRef.value },
+    get canCreateAgent() {
+      return authUserRef.value !== null
+        && (authUserRef.value.is_admin === true || authUserRef.value.roles.includes('CREATE_AGENT'))
+    },
   }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true }),
 }))
 
 const { apiPostMock } = vi.hoisted(() => ({ apiPostMock: vi.fn() }))
@@ -187,14 +195,14 @@ describe('GroupAgentsPage', () => {
   })
 
   it('principal picker excludes the current group principal and shows groups + caller user', () => {
-    authUserRef.value = { id: 7, email: 'a@x', is_admin: false }
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: [] }
     principalsRef.push(
       { id: 10, type: 'group', name: 'Engineering', group_id: 1 },
       { id: 20, type: 'group', name: 'Ops', group_id: 2 },
       { id: 30, type: 'user', name: 'Caller User', user_id: 7 },
       { id: 40, type: 'user', name: 'Other User', user_id: 99 },
     )
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const labels = internals(wrapper).principalOptions.map((p: { id: number }) => p.id)
     expect(labels).toEqual([20, 30])
@@ -208,10 +216,27 @@ describe('GroupAgentsPage', () => {
   })
 
   it('renders a "+ New agent" header CTA when the group is loaded', () => {
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
     expect(cta).toBeTruthy()
+  })
+
+  it('shows the CTA to an ordinary member with the group toggle on, without CREATE_AGENT', () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: [] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: true }
+    const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeTruthy()
+  })
+
+  it('hides the CTA from an ordinary member when the group toggle is off', () => {
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: false }
+    const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeUndefined()
   })
 
   it('hides the "+ New agent" CTA before the group loads', () => {
@@ -222,7 +247,8 @@ describe('GroupAgentsPage', () => {
   })
 
   it('clicking the header CTA opens the create-agent dialog with the group principal', async () => {
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    authUserRef.value = { id: 7, email: 'a@x', is_admin: false, roles: ['CREATE_AGENT'] }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     const wrapper = mount(GroupAgentsPage, { global: { stubs: { Icon: true, Modal: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
     expect(cta).toBeTruthy()

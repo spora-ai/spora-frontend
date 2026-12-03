@@ -41,6 +41,12 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
 
   let loadedId: number | null = null
 
+  // The newest `fetchDetail` request owns the cache. An older one that
+  // resolves later must not overwrite `group` with a group the caller has
+  // already moved past (a late response for another group previously left
+  // an editable agent read-only until the group changed again).
+  let detailLoadSeq = 0
+
   // The group the cached list belongs to. The layout resets the store when
   // the route changes to another group, but a write that is still on the
   // wire resolves after that — the id is what tells a late write that it
@@ -63,18 +69,27 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
   let locationsLoadSeq = 0
 
   async function fetchDetail(id: number): Promise<Group> {
+    const seq = ++detailLoadSeq
     loading.value = true
     error.value = null
     try {
       const detail = await groupsApi.get(id)
-      group.value = detail
-      loadedId = id
+      // A superseded request still returns its detail to its own caller, but
+      // only the newest one writes the cache.
+      if (seq === detailLoadSeq) {
+        group.value = detail
+        loadedId = id
+      }
       return detail
     } catch (e) {
-      error.value = e instanceof Error ? e.message : i18n.global.t('Failed to load group.')
+      // A superseded request's failure must not clobber a newer load's
+      // error state — or resurrect an error the newest request cleared.
+      if (seq === detailLoadSeq) {
+        error.value = e instanceof Error ? e.message : i18n.global.t('Failed to load group.')
+      }
       throw e
     } finally {
-      loading.value = false
+      if (seq === detailLoadSeq) loading.value = false
     }
   }
 
@@ -232,7 +247,7 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     }
   }
 
-  async function updateGroup(id: number, payload: { name?: string; description?: string; information?: string | null }): Promise<Group> {
+  async function updateGroup(id: number, payload: { name?: string; description?: string; information?: string | null; allow_member_agent_creation?: boolean; allow_member_agent_deletion?: boolean; allow_member_agent_edit?: boolean }): Promise<Group> {
     saving.value = true
     error.value = null
     try {
@@ -433,7 +448,20 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     return loadedId === id && group.value !== null
   }
 
+  /**
+   * Re-confirm the cached group as the current one: a fetch still on
+   * the wire for a group the caller has moved away from is superseded
+   * and must not overwrite the cache when it resolves. A cache hit has
+   * no fetch to bump the load sequence, so the revisit itself must.
+   */
+  function supersedePendingDetail(): void {
+    detailLoadSeq++
+  }
+
   function reset(): void {
+    // A request still on the wire for the group being left must not
+    // resurrect its cache after the reset.
+    detailLoadSeq++
     group.value = null
     members.value = []
     agents.value = []
@@ -463,6 +491,7 @@ export const useGroupDetailStore = defineStore('groupDetail', () => {
     locationsLoading,
     locationsError,
     isLoadedFor,
+    supersedePendingDetail,
     fetchDetail,
     fetchMembers,
     fetchAgents,

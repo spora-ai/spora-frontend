@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, ApiError } from '@/api/client'
 import { deleteMyProfilePicture, uploadMyProfilePicture } from '@/api/me'
 import { log } from '@/utils/logger'
@@ -26,6 +26,25 @@ export const useAuthStore = defineStore('auth', () => {
     if (raw.is_admin && !roles.includes('ADMIN')) roles.push('ADMIN')
     return { ...raw, roles }
   }
+
+  /**
+   * Console access: ADMIN implies it, mirroring `normalizeUser`'s ADMIN
+   * injection and the server's `canAccessConsole()`. The router guard and
+   * any navigation chrome read this single derivation.
+   */
+  const canAccessConsole = computed<boolean>(
+    () => user.value !== null && (user.value.is_admin || user.value.roles.includes('CONSOLE')),
+  )
+
+  /** Create-group permission: ADMIN implies it, mirroring the server's `canCreateGroup()`. */
+  const canCreateGroup = computed<boolean>(
+    () => user.value !== null && (user.value.is_admin || user.value.roles.includes('CREATE_GROUP')),
+  )
+
+  /** Create-agent permission: ADMIN implies it, mirroring the server's `canCreateAgent()`. */
+  const canCreateAgent = computed<boolean>(
+    () => user.value !== null && (user.value.is_admin || user.value.roles.includes('CREATE_AGENT')),
+  )
 
   let initPromise: Promise<void> | null = null
 
@@ -200,6 +219,9 @@ export const useAuthStore = defineStore('auth', () => {
     csrfToken,
     initialized,
     initError,
+    canAccessConsole,
+    canCreateGroup,
+    canCreateAgent,
     init,
     refresh,
     login,

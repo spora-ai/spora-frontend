@@ -37,7 +37,7 @@ const key = {
   created_at: "2026-10-01T08:00:00Z",
 };
 
-function render(props: { canCreate?: boolean } = {}) {
+function render(props: { canCreate?: boolean; readOnly?: boolean } = {}) {
   return mount(ApiKeyTable, {
     props: { scope: "agent", targetId: 7, canCreate: true, ...props },
     global: {
@@ -159,6 +159,58 @@ describe("ApiKeyTable", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-testid="api-keys-error"]').exists()).toBe(true);
+  });
+
+  it("mints nothing when the table is read-only, even if a create slips through", async () => {
+    // A permission drop while the create dialog is open must not mint: the
+    // handler refuses and closes the dialog instead of calling the store.
+    const wrapper = mount(ApiKeyTable, {
+      props: { scope: "agent", targetId: 7, canCreate: true, readOnly: true },
+      global: {
+        stubs: {
+          Icon: true,
+          ApiKeyCreateModal: {
+            name: "ApiKeyCreateModal",
+            props: ["modelValue", "saving"],
+            emits: ["create", "close", "update:modelValue"],
+            template: "<div />",
+          },
+          ApiKeyRevealModal: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper
+      .findComponent({ name: "ApiKeyCreateModal" })
+      .vm.$emit("create", "n8n");
+    await flushPromises();
+
+    expect(mockApi.create).not.toHaveBeenCalled();
+    expect(wrapper.findComponent({ name: "ApiKeyRevealModal" }).exists()).toBe(false);
+  });
+
+  it("revokes nothing when read-only is set while the confirm is open", async () => {
+    // The confirm resolves after the permission drop: onDelete re-checks
+    // readOnly after the confirm and must not reach the store.
+    confirmMock.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          setTimeout(() => resolve(true), 10);
+        }),
+    );
+
+    const wrapper = render();
+    await flushPromises();
+
+    // Turn read-only on mid-confirm: the button only renders when editable,
+    // so start from editable, open the confirm, then drop the permission.
+    const click = wrapper.get('[data-testid="revoke-api-key-abc123"]').trigger("click");
+    await wrapper.setProps({ readOnly: true });
+    await click;
+    await flushPromises();
+
+    expect(mockApi.remove).not.toHaveBeenCalled();
   });
 
   it("offers no create button while the scope cannot mint", async () => {

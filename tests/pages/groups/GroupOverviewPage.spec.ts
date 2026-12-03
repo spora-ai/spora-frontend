@@ -22,9 +22,18 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toastMocks,
 }))
 
-const authUserMock = { id: 1, is_admin: false }
+const authUserMock: { id: number; is_admin: boolean; roles: string[] } = { id: 1, is_admin: false, roles: ['CREATE_AGENT'] }
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ user: authUserMock }),
+  useAuthStore: () => ({
+    get user() { return authUserMock },
+    get canCreateAgent() {
+      return authUserMock.is_admin === true || authUserMock.roles.includes('CREATE_AGENT')
+    },
+  }),
+}))
+
+vi.mock('@/stores/runtimeConfig', () => ({
+  useRuntimeConfigStore: () => ({ allowAgentCreation: true }),
 }))
 
 const confirmMock = vi.fn().mockResolvedValue(true)
@@ -55,6 +64,8 @@ function freshDetail(): DetailMock {
       name: 'Eng',
       description: 'desc',
       principal_id: 10,
+      my_role: 'owner',
+      allow_member_agent_creation: false,
       member_count: 5,
       agent_count: 3,
       llm_config_count: 2,
@@ -156,6 +167,8 @@ import GroupOverviewPage from '@/pages/groups/GroupOverviewPage.vue'
 
 describe('GroupOverviewPage', () => {
   beforeEach(() => {
+    authUserMock.is_admin = false
+    authUserMock.roles = ['CREATE_AGENT']
     setActivePinia(createPinia())
     Object.assign(detailStoreMock, freshDetail())
     routerPush.mockReset()
@@ -197,7 +210,7 @@ describe('GroupOverviewPage', () => {
 
   it('falls back to list lengths when counts are missing', () => {
     Object.assign(detailStoreMock, freshDetail())
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     detailStoreMock.members = [{}, {}, {}]
     detailStoreMock.agents = [{ id: 1, name: 'Solo', principal_id: 10 }]
     detailStoreMock.toolSettings = [{}]
@@ -380,7 +393,7 @@ describe('GroupOverviewPage', () => {
     authUserMock.is_admin = true
     authUserMock.id = 1
     Object.assign(detailStoreMock, freshDetail())
-    detailStoreMock.group = { id: 1, name: 'Eng', my_role: 'owner', principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', my_role: 'owner', principal_id: 10, allow_member_agent_creation: false }
     const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
     await flushPromises()
     expect(wrapper.find('[data-testid="open-picture-picker"]').exists()).toBe(false)
@@ -388,7 +401,16 @@ describe('GroupOverviewPage', () => {
   })
 
   it('renders a "+ New agent" CTA inside the empty state when the group has a principal_id', () => {
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
+    allAgentsRef.value = []
+    const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
+    const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
+    expect(cta).toBeTruthy()
+  })
+
+  it('shows the empty-state CTA to an ordinary member with the group toggle on, without CREATE_AGENT', () => {
+    authUserMock.roles = []
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'member', allow_member_agent_creation: true }
     allAgentsRef.value = []
     const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
@@ -403,7 +425,7 @@ describe('GroupOverviewPage', () => {
   })
 
   it('clicking the empty-state CTA opens the create-agent dialog with the group principal', async () => {
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     allAgentsRef.value = []
     const wrapper = mount(GroupOverviewPage, { global: { stubs: { Icon: true, DashboardAgentCard: true } } })
     const cta = wrapper.findAll('button').find((b) => b.text().includes('New agent'))
@@ -413,7 +435,7 @@ describe('GroupOverviewPage', () => {
   })
 
   it('does not render the empty-state CTA once the group has agents', () => {
-    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10 }
+    detailStoreMock.group = { id: 1, name: 'Eng', description: null, principal_id: 10, my_role: 'owner', allow_member_agent_creation: false }
     allAgentsRef.value = [{ id: 1, name: 'A', principal_id: 10 }]
     const wrapper = mount(GroupOverviewPage, {
       global: {

@@ -90,6 +90,43 @@ describe('useGroupDetailStore', () => {
     expect(store.error).toBe('boom')
   })
 
+  it('a late response for a superseded request does not replace the newest group', async () => {
+    const slow = { ...mockGroup, id: 1, name: 'Slow' }
+    const fast = { ...mockGroup, id: 2, name: 'Fast' }
+    let resolveSlow: (g: typeof slow) => void = () => {}
+    vi.mocked(groupsApi.get).mockReturnValueOnce(
+      new Promise((resolve) => { resolveSlow = resolve }),
+    )
+    vi.mocked(groupsApi.get).mockResolvedValueOnce(fast)
+    const store = useGroupDetailStore()
+    const first = store.fetchDetail(1)
+    await store.fetchDetail(2)
+    resolveSlow(slow)
+    const firstResult = await first
+    // The superseded caller still gets its own detail, but the cache keeps
+    // the newest group.
+    expect(firstResult).toEqual(slow)
+    expect(store.group).toEqual(fast)
+    expect(store.isLoadedFor(2)).toBe(true)
+    expect(store.isLoadedFor(1)).toBe(false)
+  })
+
+  it('a superseded failure does not clobber the newest load', async () => {
+    let rejectSlow: (e: Error) => void = () => {}
+    vi.mocked(groupsApi.get).mockReturnValueOnce(
+      new Promise((_resolve, reject) => { rejectSlow = reject }),
+    )
+    vi.mocked(groupsApi.get).mockResolvedValueOnce(mockGroup)
+    const store = useGroupDetailStore()
+    const first = store.fetchDetail(1)
+    first.catch(() => {})
+    await store.fetchDetail(2)
+    rejectSlow(new Error('late boom'))
+    await expect(first).rejects.toThrow('late boom')
+    expect(store.group).toEqual(mockGroup)
+    expect(store.error).toBeNull()
+  })
+
   it('fetchMembers delegates to the API and caches the list', async () => {
     vi.mocked(groupsApi.listMembers).mockResolvedValueOnce([mockMember])
     const store = useGroupDetailStore()

@@ -23,7 +23,7 @@ import { useAgentStore } from '@/stores/agent'
 import { useAuthStore } from '@/stores/auth'
 import { usePrincipalsStore } from '@/stores/principals'
 import { useToast } from '@/composables/useToast'
-import { ApiError } from '@/api/client'
+import { resolveAgentSaveError } from '@/composables/useAgentSettingsForm'
 import OwnerBadge from '@/components/agent/OwnerBadge.vue'
 import Modal from '@/components/Modal.vue'
 import type { Agent } from '@/types/agent'
@@ -32,9 +32,12 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   agent: Agent
-}>()
+  readOnly?: boolean
+}>(), {
+  readOnly: false,
+})
 
 const agentStore = useAgentStore()
 const authStore = useAuthStore()
@@ -75,12 +78,14 @@ function principalLabel(p: Principal): string {
 }
 
 function openTransfer(): void {
+  if (props.readOnly) return
   transferTargetPrincipalId.value = null
   transferError.value = null
   showTransfer.value = true
 }
 
 async function performTransfer(): Promise<void> {
+  if (props.readOnly) return
   if (transferTargetPrincipalId.value === null) return
   transferring.value = true
   transferError.value = null
@@ -93,7 +98,7 @@ async function performTransfer(): Promise<void> {
     showTransfer.value = false
     toast.success(t('Agent ownership transferred.'))
   } catch (e) {
-    transferError.value = e instanceof ApiError ? e.message : t('Failed to transfer agent.')
+    transferError.value = resolveAgentSaveError(e, t('You do not have permission to edit this agent.'), t('Failed to transfer agent.'))
   } finally {
     transferring.value = false
   }
@@ -112,7 +117,7 @@ async function performTransfer(): Promise<void> {
         </p>
       </div>
       <button
-        v-if="transferOptions.length > 0"
+        v-if="!readOnly && transferOptions.length > 0"
         type="button"
         data-testid="open-transfer-dialog"
         class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted transition-colors shrink-0"

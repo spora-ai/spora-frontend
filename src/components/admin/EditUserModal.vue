@@ -27,17 +27,29 @@ const saving = ref(false)
 const editError = ref<string | null>(null)
 
 const form = ref({
+  email: '',
   name: '',
   isAdmin: false,
+  canConsole: false,
+  canCreateGroup: false,
+  canCreateAgent: false,
   suspended: false,
   verified: false,
 })
 
 watch(() => props.user, (user) => {
   if (user) {
+    // Effective access mirrors `canAccessConsole` & friends: ADMIN implies
+    // the three bits, so an admin shows them checked even without the
+    // explicit role grant.
+    const isAdmin = user.is_admin === true || user.roles.includes('ADMIN')
     form.value = {
+      email: user.email,
       name: user.name ?? '',
-      isAdmin: user.roles.includes('ADMIN'),
+      isAdmin,
+      canConsole: isAdmin || user.roles.includes('CONSOLE'),
+      canCreateGroup: isAdmin || user.roles.includes('CREATE_GROUP'),
+      canCreateAgent: isAdmin || user.roles.includes('CREATE_AGENT'),
       suspended: user.roles.includes('SUSPENDED'),
       verified: user.verified,
     }
@@ -45,25 +57,71 @@ watch(() => props.user, (user) => {
   }
 }, { immediate: true })
 
+function hasRole(userId: number, role: string, fallback: User): boolean {
+  // Read the live store entry, which already includes grants accepted by an
+  // earlier partially failed save; the props snapshot is the user from when
+  // the dialog opened and would miss a revoke on retry.
+  const current = usersStore.users.find((u) => u.id === userId) ?? fallback
+  if (role === 'ADMIN') return current.is_admin === true || current.roles.includes('ADMIN')
+  return current.roles.includes(role)
+}
+
+async function grantRoleIfMissing(userId: number, role: string, fallback: User): Promise<void> {
+  if (!hasRole(userId, role, fallback)) {
+    await usersStore.grantRole(userId, role)
+  }
+}
+
+async function revokeRoleIfPresent(userId: number, role: string, fallback: User): Promise<void> {
+  if (hasRole(userId, role, fallback)) {
+    await usersStore.revokeRole(userId, role)
+  }
+}
+
+interface RoleSnapshot {
+  isAdmin: boolean
+  canConsole: boolean
+  canCreateGroup: boolean
+  canCreateAgent: boolean
+}
+
+async function syncRoles(user: User, snapshot: RoleSnapshot): Promise<void> {
+  if (snapshot.isAdmin) {
+    await grantRoleIfMissing(user.id, 'ADMIN', user)
+  } else {
+    await revokeRoleIfPresent(user.id, 'ADMIN', user)
+  }
+  // ADMIN implies all three bits, so the explicit grants only matter once the
+  // final state is not admin. Syncing them when the final state is admin
+  // would grant roles that are already implied.
+  if (!snapshot.isAdmin) {
+    await (snapshot.canConsole ? grantRoleIfMissing(user.id, 'CONSOLE', user) : revokeRoleIfPresent(user.id, 'CONSOLE', user))
+    await (snapshot.canCreateGroup ? grantRoleIfMissing(user.id, 'CREATE_GROUP', user) : revokeRoleIfPresent(user.id, 'CREATE_GROUP', user))
+    await (snapshot.canCreateAgent ? grantRoleIfMissing(user.id, 'CREATE_AGENT', user) : revokeRoleIfPresent(user.id, 'CREATE_AGENT', user))
+  }
+}
+
 async function save(): Promise<void> {
-  if (!props.user) return
+  const user = props.user
+  if (!user) return
+  // Capture the submitted choices before the first await: syncRoles runs after
+  // sequential requests, and the toggles stay editable until saving finishes.
+  const snapshot: RoleSnapshot = {
+    isAdmin: form.value.isAdmin,
+    canConsole: form.value.canConsole,
+    canCreateGroup: form.value.canCreateGroup,
+    canCreateAgent: form.value.canCreateAgent,
+  }
   saving.value = true
   editError.value = null
   try {
-    const wasAdmin = props.user.roles.includes('ADMIN')
-    const isAdmin = form.value.isAdmin
-
-    await usersStore.updateUser(props.user.id, {
+    await usersStore.updateUser(user.id, {
+      email: form.value.email,
       name: form.value.name,
       suspended: form.value.suspended,
       verified: form.value.verified,
     })
-
-    if (wasAdmin && !isAdmin) {
-      await usersStore.revokeRole(props.user.id, 'ADMIN')
-    } else if (!wasAdmin && isAdmin) {
-      await usersStore.grantRole(props.user.id, 'ADMIN')
-    }
+    await syncRoles(user, snapshot)
 
     toast.success(t('User updated.'))
     emit('update:modelValue', false)
@@ -88,6 +146,18 @@ async function save(): Promise<void> {
     >
       <div class="flex flex-col gap-1.5">
         <label
+          for="edit-email"
+          class="text-sm font-medium"
+        >{{ t('Email') }}</label>
+        <input
+          id="edit-email"
+          v-model="form.email"
+          type="email"
+          class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        >
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label
           for="edit-name"
           class="text-sm font-medium"
         >{{ t('Name') }}</label>
@@ -99,6 +169,9 @@ async function save(): Promise<void> {
           class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         >
       </div>
+      <h3 class="text-sm font-semibold">
+        {{ t('Roles') }}
+      </h3>
       <div class="flex items-start gap-3">
         <input
           id="edit-admin"
@@ -116,6 +189,63 @@ async function save(): Promise<void> {
           </p>
         </div>
       </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-console"
+          :disabled="saving"
+          v-model="form.canConsole"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-console"
+            class="text-sm font-medium"
+          >{{ t('Console') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can open the Spora console. Implied by Admin.') }}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-create-group"
+          :disabled="saving"
+          v-model="form.canCreateGroup"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-create-group"
+            class="text-sm font-medium"
+          >{{ t('Create group') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can create groups. Implied by Admin.') }}
+          </p>
+        </div>
+      </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="edit-create-agent"
+          :disabled="saving"
+          v-model="form.canCreateAgent"
+          type="checkbox"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="edit-create-agent"
+            class="text-sm font-medium"
+          >{{ t('Create agent') }}</label>
+          <p class="text-xs text-muted-foreground">
+            {{ t('Can create agents. Implied by Admin.') }}
+          </p>
+        </div>
+      </div>
+      <h3 class="text-sm font-semibold">
+        {{ t('Status') }}
+      </h3>
       <div class="flex items-start gap-3">
         <input
           id="edit-suspended"

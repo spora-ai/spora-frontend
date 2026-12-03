@@ -10,7 +10,7 @@
  * consume the next test's mock queue (pushMock/toastSuccessMock).
  */
 import { mount, flushPromises } from '@vue/test-utils'
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
 import { ref, nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -23,7 +23,8 @@ vi.mock('vue-router', () => ({
 
 const fetchAgentsMock = vi.fn().mockResolvedValue(undefined)
 const fetchAgentMock = vi.fn().mockResolvedValue(undefined)
-const currentAgentRef = ref<{ id: number; name: string } | null>(null)
+type TestAgent = { id: number; name: string; principal?: { id: number; type: 'user'; name: string; user_id: number } | null }
+const currentAgentRef = ref<TestAgent | null>(null)
 vi.mock('@/stores/agent', () => ({
   useAgentStore: () => ({
     get currentAgent() { return currentAgentRef.value },
@@ -75,8 +76,8 @@ const NotesStub = {
 }
 const DangerStub = {
   name: 'AgentDangerZone',
-  props: ['agent', 'agentId'],
-  template: '<div class="danger-stub" :data-agent-id="agentId" />',
+  props: ['agent', 'agentId', 'readOnly'],
+  template: '<div class="danger-stub" :data-agent-id="agentId" :data-read-only="readOnly" />',
 }
 const OwnershipStub = {
   name: 'AgentOwnershipSection',
@@ -85,11 +86,17 @@ const OwnershipStub = {
 }
 
 import AgentSettingsPage from '@/pages/AgentSettingsPage.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useGroupDetailStore } from '@/stores/groupDetail'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 
 let mountedWrappers: ReturnType<typeof mount>[] = []
+let fetchDetailSpy: MockInstance
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  fetchDetailSpy = vi.spyOn(useGroupDetailStore(), 'fetchDetail')
+  fetchDetailSpy.mockReset()
   currentAgentRef.value = null
   fetchAgentsMock.mockClear()
   fetchAgentMock.mockClear()
@@ -182,6 +189,96 @@ describe('AgentSettingsPage', () => {
     // Watch must fire on the page, not via a child emit — the wrapper has to
     // survive the <main v-else> unmount or the redirect is lost.
     expect(wrapper.exists()).toBe(true)
+  })
+
+  it('shows the edit notice for a viewer who cannot edit', async () => {
+    currentAgentRef.value = { id: 42, name: 'Loaded' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(true)
+    // The sections still render (read-only), not a redirect.
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('hides the edit notice for the personal-agent owner', async () => {
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
+  })
+
+  it('shows the global-disabled notice for the owner when editing is switched off', async () => {
+    useRuntimeConfigStore().allowAgentEdit = false
+    useAuthStore().user = { id: 7, email: 'owner@example.com', username: null, name: 'Owner', is_admin: false, roles: [], verified: true }
+    currentAgentRef.value = { id: 42, name: 'Loaded', principal: { id: 1, type: 'user', name: 'Owner', user_id: 7 } }
+    const wrapper = mountPage()
+    await flushPromises()
+    const notice = wrapper.find('[data-testid="agent-edit-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('Agent editing is disabled.')
+    expect(wrapper.find('.identity-stub').exists()).toBe(true)
+  })
+
+  it('lets a deletion-only group member delete while edits stay read-only', async () => {
+    useAuthStore().user = { id: 7, email: 'member@example.com', username: null, name: 'Member', is_admin: false, roles: [], verified: true }
+    // The spy replaces the store, so it has to do the store's own job of
+    // caching the group the permission resolvers read.
+    const store = useGroupDetailStore()
+    fetchDetailSpy.mockImplementation(async (id: number) => {
+      store.group = {
+        id,
+        name: 'Team',
+        description: null,
+        principal_id: 30,
+        my_role: 'member',
+        allow_member_agent_deletion: true,
+      } as never
+      return store.group as never
+    })
+    currentAgentRef.value = {
+      id: 42,
+      name: 'Loaded',
+      principal: { id: 1, type: 'group' as never, name: 'Team', user_id: 7, group_id: 3 },
+    } as never
+    const wrapper = mountPage()
+    await flushPromises()
+    // Edit-derived read-only shows the notice, delete-derived read-only is off.
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(true)
+    expect(wrapper.find('.danger-stub').attributes('data-read-only')).toBe('false')
+  })
+
+  it('shows the group-load error with a retry instead of a denial notice', async () => {
+    const store = useGroupDetailStore()
+    fetchDetailSpy.mockRejectedValueOnce(new Error('group boom'))
+    currentAgentRef.value = {
+      id: 42,
+      name: 'Loaded',
+      principal: { id: 1, type: 'group' as never, name: 'Team', user_id: 7, group_id: 3 },
+    } as never
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="agent-permission-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-edit-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-permission-retry"]').exists()).toBe(true)
+
+    fetchDetailSpy.mockImplementation(async (id: number) => {
+      store.group = {
+        id,
+        name: 'Team',
+        description: null,
+        principal_id: 30,
+        my_role: 'member',
+        allow_member_agent_edit: true,
+      } as never
+      return store.group as never
+    })
+    await wrapper.find('[data-testid="agent-permission-retry"]').trigger('click')
+    await flushPromises()
+    expect(fetchDetailSpy).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="agent-permission-error"]').exists()).toBe(false)
   })
 
   it('survives the child DangerZone unmounting while redirecting', async () => {

@@ -31,6 +31,8 @@ import { useAgentStore } from '@/stores/agent'
 import { useTaskStore } from '@/stores/tasks'
 import { buildTaskCountByAgent, compareAgents, useDashboardData, type DashboardSort } from '@/composables/useDashboardData'
 import { useCreateAgentDialogStore } from '@/stores/createAgentDialog'
+import { useAuthStore } from '@/stores/auth'
+import { useRuntimeConfigStore } from '@/stores/runtimeConfig'
 import { useToast } from '@/composables/useToast'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import DashboardAgentCard from '@/components/dashboard/DashboardAgentCard.vue'
@@ -57,6 +59,22 @@ const detailStore = useGroupDetailStore()
 const agentStore = useAgentStore()
 const taskStore = useTaskStore()
 const createDialog = useCreateAgentDialogStore()
+const authStore = useAuthStore()
+const runtimeConfig = useRuntimeConfigStore()
+
+const isAdmin = computed(() => authStore.user?.is_admin === true)
+
+const isGroupManager = computed<boolean>(() => ['owner', 'admin'].includes(detailStore.group?.my_role ?? ''))
+const canCreateAgent = computed<boolean>(() => {
+  if (!runtimeConfig.allowAgentCreation && !isAdmin.value) return false
+  if (isAdmin.value || isGroupManager.value) return authStore.canCreateAgent === true || isAdmin.value
+  // Ordinary members of a group that opted in can create group agents without
+  // the personal CREATE_AGENT bit; the server enforces the same split.
+  return detailStore.group?.allow_member_agent_creation === true
+})
+const canDeleteAgent = computed<boolean>(
+  () => isAdmin.value || isGroupManager.value || detailStore.group?.allow_member_agent_deletion === true,
+)
 const { agents: allAgents, ensureLoaded } = useDashboardData()
 // tasks is the raw task list; we derive taskCountByAgent from it locally so
 // the comparator has the same shape the dashboard uses.
@@ -297,6 +315,7 @@ async function onDelete(agentId: number): Promise<void> {
           @settings="onSettings"
           @favorite="onFavorite"
           @archive="onArchive"
+          :can-delete="canDeleteAgent"
           @delete="onDelete"
         />
       </div>
@@ -352,7 +371,7 @@ async function onDelete(agentId: number): Promise<void> {
           {{ t('Agents owned by this group will appear here as soon as they are created.') }}
         </p>
         <button
-          v-if="detailStore.group?.principal_id !== undefined"
+          v-if="canCreateAgent && detailStore.group?.principal_id !== undefined"
           type="button"
           class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
           @click="onNewAgent"
@@ -378,6 +397,7 @@ async function onDelete(agentId: number): Promise<void> {
           @settings="onSettings"
           @favorite="onFavorite"
           @archive="onArchive"
+          :can-delete="canDeleteAgent"
           @delete="onDelete"
         />
       </div>
