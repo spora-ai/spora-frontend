@@ -155,6 +155,13 @@ export interface HistoryEntry {
    * interruption).
    */
   usage?: Usage | null
+  /**
+   * True when this assistant turn also invoked tools. Such a row is an
+   * intermediate step, never the turn that ended the block — its text
+   * is what the model said before calling, so `assignFinalResponse`
+   * must skip it or the preamble renders where the answer belongs.
+   */
+  has_tool_calls?: boolean
   tool_call_id: string | null
   tool_name: string | null
 }

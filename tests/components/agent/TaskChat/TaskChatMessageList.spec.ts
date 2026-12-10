@@ -3253,3 +3253,46 @@ describe('the image overlay a click opens', () => {
     wrapper.unmount()
   })
 })
+
+describe('TaskChatMessageList — a tool-call turn', () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'dashboard', component: { template: '<div />' } },
+      { path: '/tasks/:id', name: 'task', component: { template: '<div />' } },
+      { path: '/agents/:id', name: 'agent', component: { template: '<div />' } },
+    ],
+  })
+  const mountGlobal = { plugins: [router] }
+
+  it('renders a tool-call row once, as an intermediate bubble before the pill', async () => {
+    // The row's text is the preamble to its tool call, so it belongs in
+    // the intermediate position inside the block — before the pill —
+    // and must not also (or instead) render as the block's trailing
+    // final bubble after the pill.
+    const toolCall = makeToolCall({
+      id: 3,
+      provider_call_id: 'pc_3',
+      tool_name: 'web_search',
+      tool_type: 'web_search',
+    })
+    const history: HistoryEntry[] = [
+      makeEntry('user', { sequence: 1, content: 'do it' }),
+      makeEntry('assistant', { sequence: 2, content: 'BEFORETOOLTEXTZZZ', has_tool_calls: true }),
+      makeEntry('tool', { sequence: 3, content: 'tool result', tool_name: 'web_search', tool_call_id: 'pc_3' }),
+    ]
+    const wrapper = mount(TaskChatMessageList, {
+      props: {
+        task: { ...baseTask, status: 'RUNNING', tool_calls: [toolCall] },
+        chatMessages: buildChatMessages(history, null),
+        finalReasoning: null,
+      },
+      global: mountGlobal,
+    })
+    await flushPromises()
+
+    expect(wrapper.text().split('BEFORETOOLTEXTZZZ').length - 1).toBe(1)
+    const html = wrapper.html()
+    expect(html.indexOf('BEFORETOOLTEXTZZZ')).toBeLessThan(html.indexOf('compact-tool-stream'))
+  })
+})

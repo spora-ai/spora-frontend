@@ -533,6 +533,9 @@ export function buildChatBlocks(messages: ChatMessage[], task: TaskDetail): Chat
       const m = block.messages[i]
       if (m === undefined) continue
       if (m.kind !== 'assistant') continue
+      // A turn that called a tool did not end the block; its text is the
+      // preamble to the call and renders as an intermediate bubble.
+      if (m.entry.has_tool_calls === true) continue
       const content = m.entry.content?.trim() ?? ''
       if (content.length > 0) {
         block.finalResponseEntry = m.entry
