@@ -36,9 +36,11 @@ export function resolveAgentEditPermission(
   group: Group | null,
   globalEditAllowed = true,
 ): boolean {
-  if (!globalEditAllowed) return false
   if (user === null) return false
   if (user.is_admin) return true
+  // The switch mirrors the server's AdminMiddleware gate: off keeps
+  // editing admin-only, so it only removes the non-admin grants below.
+  if (!globalEditAllowed) return false
   const principal = agent?.principal ?? null
   if (principal === null) return false
   if (principal.type === 'user') {
@@ -58,15 +60,19 @@ export function resolveAgentEditPermission(
  * `canDeleteAgent` (admin, group owner/admin, or the group's
  * `allow_member_agent_deletion` opt-in) extended to personal agents, where
  * only the owner deletes — the edit grant does not imply deletion for group
- * members, so the two grants are resolved independently.
+ * members, so the two grants are resolved independently. The global
+ * deletion switch applies the same admin-only rule as the server's
+ * AdminMiddleware gate on DELETE, mirroring the edit grant above.
  */
 export function resolveAgentDeletePermission(
   agent: AgentEditPrincipal | null,
   user: AgentEditUser | null,
   group: Group | null,
+  globalDeleteAllowed = true,
 ): boolean {
   if (user === null) return false
   if (user.is_admin) return true
+  if (!globalDeleteAllowed) return false
   const principal = agent?.principal ?? null
   if (principal === null) return false
   if (principal.type === 'user') {
@@ -202,6 +208,7 @@ export function useAgentPermissions(agentRef: Ref<AgentEditPrincipal | null>): {
 } {
   const auth = useAuthStore()
   const groupDetail = useGroupDetailStore()
+  const runtimeConfig = useRuntimeConfigStore()
   const { canEdit, globalEditDisabled } = useAgentEditGate(agentRef)
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
@@ -211,6 +218,7 @@ export function useAgentPermissions(agentRef: Ref<AgentEditPrincipal | null>): {
       agentRef.value,
       auth.user,
       groupDetail.group,
+      runtimeConfig.allowAgentDeletion,
     )),
     groupLoadError,
     retryGroupLoad,
@@ -228,12 +236,14 @@ export function useCanDeleteAgent(agentRef: Ref<AgentEditPrincipal | null>): {
 } {
   const auth = useAuthStore()
   const groupDetail = useGroupDetailStore()
+  const runtimeConfig = useRuntimeConfigStore()
   const { groupLoadError, retryGroupLoad } = useAgentGroupLoad(agentRef)
   return {
     canDelete: computed<boolean>(() => resolveAgentDeletePermission(
       agentRef.value,
       auth.user,
       groupDetail.group,
+      runtimeConfig.allowAgentDeletion,
     )),
     groupLoadError,
     retryGroupLoad,
