@@ -41,8 +41,12 @@ const othersAgent = { principal: { type: 'user' as const, user_id: 9 } }
 const groupAgent = { principal: { type: 'group' as const, group_id: 3 } }
 
 describe('resolveAgentEditPermission', () => {
-  it('denies everyone when the global edit switch is off', () => {
-    expect(resolveAgentEditPermission(personalAgent, admin, null, false)).toBe(false)
+  it('keeps editing admin-only when the global edit switch is off', () => {
+    // Mirrors the server: SPORA_ALLOW_AGENT_EDIT off puts AdminMiddleware
+    // on the write routes, so non-admins lose the grant but admins keep it.
+    expect(resolveAgentEditPermission(personalAgent, admin, null, false)).toBe(true)
+    expect(resolveAgentEditPermission(groupAgent, admin, null, false)).toBe(true)
+    expect(resolveAgentEditPermission(personalAgent, member, null, false)).toBe(false)
     expect(resolveAgentEditPermission(groupAgent, member, group({ my_role: 'owner' }), false)).toBe(false)
   })
 
@@ -120,6 +124,14 @@ describe('resolveAgentDeletePermission', () => {
   it('lets a global admin delete any agent and denies nobody-signed-in', () => {
     expect(resolveAgentDeletePermission(groupAgent, admin, null)).toBe(true)
     expect(resolveAgentDeletePermission(groupAgent, null, group({ my_role: 'owner' }))).toBe(false)
+  })
+
+  it('keeps deletion admin-only when the global deletion switch is off', () => {
+    // Mirrors the server: SPORA_ALLOW_AGENT_DELETION off puts
+    // AdminMiddleware on the DELETE route.
+    expect(resolveAgentDeletePermission(personalAgent, admin, null, false)).toBe(true)
+    expect(resolveAgentDeletePermission(personalAgent, member, null, false)).toBe(false)
+    expect(resolveAgentDeletePermission(groupAgent, member, group({ my_role: 'owner' }), false)).toBe(false)
   })
 
   it('denies when the group detail is unresolved or for another group', () => {
