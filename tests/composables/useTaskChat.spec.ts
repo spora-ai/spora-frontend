@@ -1018,6 +1018,41 @@ describe('buildChatBlocks', () => {
     expect(blocks[0]?.finalResponseEntry).toBeNull()
   })
 
+  it('does not pick a tool-call row as the final response', () => {
+    // A turn that called a tool is an intermediate step: its text is the
+    // preamble to the call, not the answer that ended the block.
+    const messages = [
+      { kind: 'user' as const, entry: user(1, 'hi') },
+      { kind: 'assistant' as const, entry: assistant(2, 'first thought') },
+      { kind: 'tool-result' as const, entry: toolResult(3, 'pc_3') },
+      { kind: 'assistant' as const, entry: { ...assistant(4, 'checking now'), has_tool_calls: true } },
+    ]
+    const blocks = buildChatBlocks(messages, baseTask)
+    expect(blocks[0]?.finalResponseEntry?.sequence).toBe(2)
+    // The skipped row stays in the block so the list renders it as an
+    // intermediate bubble.
+    expect(blocks[0]?.messages.map((m) => m.entry.sequence)).toContain(4)
+  })
+
+  it('returns null finalResponseEntry when the only content-bearing row called a tool', () => {
+    const messages = [
+      { kind: 'user' as const, entry: user(1, 'hi') },
+      { kind: 'assistant' as const, entry: { ...assistant(2, 'checking now'), has_tool_calls: true } },
+      { kind: 'tool-result' as const, entry: toolResult(3, 'pc_3') },
+    ]
+    const blocks = buildChatBlocks(messages, baseTask)
+    expect(blocks[0]?.finalResponseEntry).toBeNull()
+  })
+
+  it('still picks a row that explicitly carries no tool calls', () => {
+    const messages = [
+      { kind: 'user' as const, entry: user(1, 'hi') },
+      { kind: 'assistant' as const, entry: { ...assistant(2, 'plain answer'), has_tool_calls: false } },
+    ]
+    const blocks = buildChatBlocks(messages, baseTask)
+    expect(blocks[0]?.finalResponseEntry?.sequence).toBe(2)
+  })
+
   it('groups pre-user messages into an opening block with userMessage === null', () => {
     const messages = [
       { kind: 'assistant' as const, entry: assistant(1, 'system prelude') },

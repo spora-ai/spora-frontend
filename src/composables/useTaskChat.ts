@@ -449,8 +449,10 @@ export interface ChatBlock {
   /** All non-boundary messages in this block, in chat-stream order. */
   messages: ChatMessage[]
   /**
-   * The last assistant entry in this block whose content is non-empty.
-   * Rendered as the assistant bubble after the pill.
+   * The last assistant entry in this block whose content is non-empty
+   * and that did not call a tool — a tool-calling turn is a preamble to
+   * its call, not the block's final answer. Rendered as the assistant
+   * bubble after the pill.
    */
   finalResponseEntry: HistoryEntry | null
   /** True when this block was opened by a sub-agent call rather than a user message. */
@@ -533,6 +535,9 @@ export function buildChatBlocks(messages: ChatMessage[], task: TaskDetail): Chat
       const m = block.messages[i]
       if (m === undefined) continue
       if (m.kind !== 'assistant') continue
+      // A turn that called a tool did not end the block; its text is the
+      // preamble to the call and renders as an intermediate bubble.
+      if (m.entry.has_tool_calls === true) continue
       const content = m.entry.content?.trim() ?? ''
       if (content.length > 0) {
         block.finalResponseEntry = m.entry
