@@ -38,8 +38,8 @@
     "@tailwindcss/vite": "^4.0.0",
     "@typescript-eslint/typescript-estree": "^8.72.0",
     "@vitejs/plugin-vue": "^6.0.0",
-    "@vitest/coverage-v8": "^4.1.2",
-    "@vue/test-utils": "^2.4.6",
+    "@vitest/coverage-v8": "^4.1.12",
+    "@vue/test-utils": "^2.6.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^10.3.0",
     "eslint-plugin-vue": "^10.9.0",
@@ -50,8 +50,16 @@
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.59.1",
     "vite": "^8.4.0",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "vue-eslint-parser": "^10.4.0",
     "vue-tsc": "^3.0.0"
+  },
+  "overrides": {
+    "js-beautify": {
+      "glob": "^14.0.9"
+    },
+    "editorconfig": {
+      "minimatch": "^11.0.20"
+    }
   }
 }
