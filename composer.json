@@ -5,10 +5,10 @@
   "license": "MIT",
   "require": {
     "php": "^8.4.1",
-    "composer/installers": "^2.0"
+    "composer/installers": "^2.4"
   },
   "dist": {
-    "url": "https://github.com/spora-ai/spora-frontend/releases/download/v0.30.0/spora-frontend-v0.30.0.tar.gz",
+    "url": "https://github.com/spora-ai/spora-frontend/releases/download/v0.30.1/spora-frontend-v0.30.1.tar.gz",
     "type": "tar"
   },
   "archive": {
