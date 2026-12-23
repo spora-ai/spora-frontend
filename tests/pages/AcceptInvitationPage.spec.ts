@@ -1,0 +1,165 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { reactive } from 'vue'
+import AcceptInvitationPage from '@/pages/AcceptInvitationPage.vue'
+import { api, ApiError } from '@/api/client'
+
+vi.mock('@/api/client', () => ({
+  ApiError: class extends Error {
+    constructor(message: string, public readonly code: string, public readonly status: number) {
+      super(message)
+    }
+  },
+  api: { post: vi.fn() },
+}))
+
+const authMock = reactive({ user: null as { id: number } | null, logout: vi.fn() })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authMock }))
+
+const token = 'a'.repeat(64)
+const post = vi.mocked(api.post)
+
+async function mountPage(url: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/invite', name: 'accept-invitation', component: AcceptInvitationPage },
+      { path: '/login', name: 'login', component: { template: '<div />' } },
+      { path: '/dashboard', name: 'dashboard', component: { template: '<div />' } },
+    ],
+  })
+  await router.push(url)
+  const wrapper = mount(AcceptInvitationPage, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+async function fillForm(wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper'], confirmation = 'Password123!') {
+  await wrapper.get('input[type="text"]').setValue(' Jane Doe ')
+  const passwords = wrapper.findAll('input[type="password"]')
+  await passwords[0]!.setValue('Password123!')
+  await passwords[1]!.setValue(confirmation)
+}
+
+describe('AcceptInvitationPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    authMock.user = null
+  })
+
+  it('rejects missing, malformed and query-string tokens without calling the API', async () => {
+    for (const url of ['/invite', '/invite?token=' + token, '/invite#token=bad', '/invite#token=' + 'A'.repeat(64)]) {
+      const { wrapper } = await mountPage(url)
+      expect(wrapper.get('[role="alert"]').text()).toContain('invalid or has expired')
+      expect(wrapper.find('form').exists()).toBe(false)
+      wrapper.unmount()
+    }
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('removes the fragment and submits only the invitation details, then offers sign in', async () => {
+    post.mockResolvedValueOnce({ user: { id: 1, email: 'jane@example.com' } })
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    expect(router.currentRoute.value.fullPath).toBe('/invite')
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/auth/invitations/accept', {
+      token,
+      display_name: 'Jane Doe',
+      password: 'Password123!',
+      confirm_password: 'Password123!',
+    })
+    expect(wrapper.text()).toContain('Invitation accepted')
+    expect(wrapper.get('a').attributes('href')).toBe('/login')
+    wrapper.unmount()
+  })
+
+  it('validates matching passwords before submitting', async () => {
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper, 'different')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Passwords do not match')
+    expect(post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('rejects passwords that are too short after trimming', async () => {
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await wrapper.get('input[type="text"]').setValue('Jane')
+    for (const input of wrapper.findAll('input[type="password"]')) {
+      await input.setValue('    abc ')
+    }
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('at least 8 characters')
+    expect(post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('keeps the existing session until the user explicitly signs out', async () => {
+    authMock.user = { id: 2 }
+    authMock.logout.mockImplementationOnce(async () => { authMock.user = null })
+    post.mockResolvedValueOnce({ user: { id: 1 } })
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(authMock.logout).not.toHaveBeenCalled()
+    expect(wrapper.get('a').attributes('href')).toBe('/dashboard')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(authMock.logout).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.name).toBe('login')
+    wrapper.unmount()
+  })
+
+  it('offers the dashboard for an invalid link when already signed in', async () => {
+    authMock.user = { id: 2 }
+    const { wrapper } = await mountPage('/invite')
+    expect(wrapper.get('a').attributes('href')).toBe('/dashboard')
+    expect(authMock.logout).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('reports server-side validation failures', async () => {
+    post.mockRejectedValueOnce(new ApiError('Invalid', 'VALIDATION_ERROR', 422))
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('check your details')
+    wrapper.unmount()
+  })
+
+  it('discards an invalid invitation after the server rejects it', async () => {
+    post.mockRejectedValueOnce(new ApiError('Invalid', 'INVALID_INVITATION', 422))
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('invalid or has expired')
+    expect(wrapper.find('form').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows an existing-account error without signing in', async () => {
+    post.mockRejectedValueOnce(new ApiError('Taken', 'EMAIL_TAKEN', 409))
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('already exists')
+    wrapper.unmount()
+  })
+
+  it('shows a retry message for unexpected failures', async () => {
+    post.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Please try again')
+    wrapper.unmount()
+  })
+})

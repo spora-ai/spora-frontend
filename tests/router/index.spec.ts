@@ -410,5 +410,14 @@ describe('router/index', () => {
       const result = await guard({ meta: {}, name: 'verify-email' })
       expect(result).toBeUndefined()
     })
+
+    it('keeps invitation acceptance public for signed-in users without console access', async () => {
+      authState.user = { id: 2 }
+      authState.canAccessConsole = false
+      const guard = getGuard()
+      expect(await guard({ meta: {}, name: 'accept-invitation' })).toBeUndefined()
+      authState.user = null
+      expect(await guard({ meta: {}, name: 'accept-invitation' })).toBeUndefined()
+    })
   })
 })

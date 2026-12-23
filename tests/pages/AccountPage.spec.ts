@@ -22,6 +22,7 @@ vi.mock('@/stores/auth', () => ({
 }))
 
 vi.mock('@/api/client', () => ({
+  api: { get: vi.fn().mockResolvedValue({ enabled: false }) },
   ApiError: class ApiError extends Error {
     constructor(message: string) { super(message); this.name = 'ApiError' }
   },
@@ -74,6 +75,14 @@ beforeEach(() => {
 })
 
 describe('AccountPage', () => {
+  it('displays two-factor authentication in the account settings', async () => {
+    const wrapper = mount(AccountPage, {
+      global: { stubs: { GlobalNavbar: GlobalNavbarStub } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Set up two-factor authentication')
+  })
+
   it('renders the navbar and all three forms', () => {
     const wrapper = mount(AccountPage, {
       global: { stubs: { GlobalNavbar: GlobalNavbarStub } },

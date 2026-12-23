@@ -112,6 +112,26 @@ describe('useUsersStore', () => {
     })
   })
 
+  describe('createInvitation', () => {
+    it('posts the email and returns the link credentials without adding a user', async () => {
+      const invitation = { token: 'a'.repeat(64), expires_at: '2030-01-01T12:00:00Z' }
+      mockApi.post.mockResolvedValueOnce(invitation)
+      const store = useUsersStore()
+      expect(await store.createInvitation('new@example.com')).toEqual(invitation)
+      expect(mockApi.post).toHaveBeenCalledWith('/users/invitations', { email: 'new@example.com' })
+      expect(store.users).toEqual([])
+      expect(store.saving).toBe(false)
+    })
+
+    it('propagates errors and clears the saving state', async () => {
+      mockApi.post.mockRejectedValueOnce(new ApiError('EMAIL_TAKEN', 'Email taken', 409))
+      const store = useUsersStore()
+      await expect(store.createInvitation('existing@example.com')).rejects.toThrow(ApiError)
+      expect(store.error).toBeNull()
+      expect(store.saving).toBe(false)
+    })
+  })
+
   describe('updateUser', () => {
     it('patches user and updates in list', async () => {
       const updated = { ...mockUser, username: 'newname', is_admin: false }

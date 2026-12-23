@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 const loginMock = vi.fn()
+const verifyTwoFactorMock = vi.fn()
 const pushMock = vi.fn()
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -13,7 +14,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ login: loginMock }),
+  useAuthStore: () => ({ login: loginMock, verifyTwoFactor: verifyTwoFactorMock }),
 }))
 
 vi.mock('@/utils/auth', () => ({
@@ -22,7 +23,10 @@ vi.mock('@/utils/auth', () => ({
 
 vi.mock('@/api/client', () => ({
   ApiError: class ApiError extends Error {
-    constructor(message: string) { super(message); this.name = 'ApiError' }
+    constructor(message: string, public readonly code: string, public readonly status: number) {
+      super(message)
+      this.name = 'ApiError'
+    }
   },
 }))
 
@@ -31,6 +35,7 @@ import LoginPage from '@/pages/LoginPage.vue'
 beforeEach(() => {
   setActivePinia(createPinia())
   loginMock.mockReset()
+  verifyTwoFactorMock.mockReset()
   pushMock.mockReset()
 })
 
@@ -47,7 +52,7 @@ describe('LoginPage', () => {
   })
 
   it('calls auth.login and navigates to dashboard on success', async () => {
-    loginMock.mockResolvedValue(undefined)
+    loginMock.mockResolvedValue('authenticated')
     const wrapper = mount(LoginPage, {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
@@ -57,6 +62,59 @@ describe('LoginPage', () => {
     await flushPromises()
     expect(loginMock).toHaveBeenCalledWith('me@example.com', 'hunter2')
     expect(pushMock).toHaveBeenCalledWith({ name: 'dashboard' })
+  })
+
+  it('waits for a second factor and accepts a recovery code', async () => {
+    loginMock.mockResolvedValue('two-factor-required')
+    verifyTwoFactorMock.mockResolvedValue(undefined)
+    const wrapper = mount(LoginPage)
+    await wrapper.find('input[type="email"]').setValue('me@example.com')
+    await wrapper.find('input[type="password"]').setValue('secret')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(pushMock).not.toHaveBeenCalled()
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+    await wrapper.find('input[autocomplete="one-time-code"]').setValue(' recovery-code ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(verifyTwoFactorMock).toHaveBeenCalledWith('recovery-code')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'dashboard' })
+  })
+
+  it('allows retrying invalid codes and returns to credentials when the challenge expires', async () => {
+    const { ApiError } = await import('@/api/client')
+    loginMock.mockResolvedValue('two-factor-required')
+    verifyTwoFactorMock
+      .mockRejectedValueOnce(new ApiError('invalid', 'INVALID_TWO_FACTOR_CODE', 422))
+      .mockRejectedValueOnce(new ApiError('expired', 'TWO_FACTOR_CHALLENGE_EXPIRED', 422))
+    const wrapper = mount(LoginPage)
+    await wrapper.find('input[type="email"]').setValue('me@example.com')
+    await wrapper.find('input[type="password"]').setValue('secret')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await wrapper.find('input[autocomplete="one-time-code"]').setValue('123456')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('Invalid authentication code.')
+    expect(wrapper.find('input[autocomplete="one-time-code"]').exists()).toBe(true)
+    await wrapper.find('input[autocomplete="one-time-code"]').setValue('654321')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('Your sign-in challenge expired. Please sign in again.')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+    expect((wrapper.find('input[type="password"]').element as HTMLInputElement).value).toBe('')
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('returns to credentials when the challenge is cancelled', async () => {
+    loginMock.mockResolvedValue('two-factor-required')
+    const wrapper = mount(LoginPage)
+    await wrapper.find('input[type="password"]').setValue('secret')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await wrapper.find('button[type="button"]').trigger('click')
+    expect((wrapper.find('input[type="password"]').element as HTMLInputElement).value).toBe('')
+    expect(pushMock).not.toHaveBeenCalled()
   })
 
   it('surfaces the ApiError message on login failure', async () => {

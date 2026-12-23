@@ -5,6 +5,7 @@ import GlobalNavbar from '@/components/GlobalNavbar.vue'
 import { Icon } from '@spora-ai/components/icons'
 import NotificationSubscriptionsSection from '@/components/profile/NotificationSubscriptionsSection.vue'
 import LocaleSelector from '@/components/profile/LocaleSelector.vue'
+import TwoFactorSection from '@/components/profile/TwoFactorSection.vue'
 import UserProfilePictureSection from '@/components/profile/UserProfilePictureSection.vue'
 import { Avatar } from '@spora-ai/components/avatar'
 import { ApiError } from '@/api/client'
@@ -344,6 +345,7 @@ const userName = computed<string>(() => (auth.user?.name ?? '').trim() || auth.u
             </button>
           </form>
         </section>
+        <TwoFactorSection />
       </div>
     </main>
   </div>

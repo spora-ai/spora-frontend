@@ -8,20 +8,21 @@ import { ref } from 'vue'
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: {} }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), resolve: (route: { hash: string }) => ({ href: '/accept-invitation' + route.hash }) }),
   RouterLink: { name: 'RouterLink', template: '<a><slot /></a>' },
 }))
 
 vi.mock('@/api/client', () => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
   ApiError: class ApiError extends Error {
-    constructor(message: string) { super(message); this.name = 'ApiError' }
+    constructor(message: string, public code = '', public status = 400) { super(message); this.name = 'ApiError' }
   },
 }))
 
 const usersRef = ref<Array<{ id: number; email: string; display_name: string; roles: string[]; is_active: boolean; verified: boolean }>>([])
 const fetchUsersMock = vi.fn()
 const createUserMock = vi.fn()
+const createInvitationMock = vi.fn()
 const updateUserMock = vi.fn()
 const deleteUserMock = vi.fn()
 const setVerifiedMock = vi.fn()
@@ -36,6 +37,7 @@ vi.mock('@/stores/users', () => ({
     error: null,
     fetchUsers: fetchUsersMock,
     createUser: createUserMock,
+    createInvitation: createInvitationMock,
     updateUser: updateUserMock,
     deleteUser: deleteUserMock,
     setVerified: setVerifiedMock,
@@ -44,7 +46,7 @@ vi.mock('@/stores/users', () => ({
   }),
 }))
 
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 
 const EditUserModalStub = { name: 'EditUserModal', template: '<div v-if="show" class="edit-modal-stub" />' }
 const DeleteUserModalStub = { name: 'DeleteUserModal', template: '<div v-if="show" class="delete-modal-stub" />' }
@@ -59,6 +61,7 @@ beforeEach(() => {
   fetchUsersMock.mockReset()
   fetchUsersMock.mockResolvedValue(undefined)
   createUserMock.mockReset()
+  createInvitationMock.mockReset()
   updateUserMock.mockReset()
   deleteUserMock.mockReset()
   setVerifiedMock.mockReset()
@@ -70,6 +73,41 @@ beforeEach(() => {
 })
 
 describe('UsersPage', () => {
+  it('creates an invitation and clears the private link when closed', async () => {
+    createInvitationMock.mockResolvedValueOnce({ token: 'a+b /?', expires_at: '2030-01-01T12:00:00Z' })
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Invite User')!.trigger('click')
+    await wrapper.get('#invitation-email').setValue('new@example.com')
+    await wrapper.get('#create-invitation-form').trigger('submit')
+    await flushPromises()
+    expect(createInvitationMock).toHaveBeenCalledWith('new@example.com')
+    const link = wrapper.get<HTMLInputElement>('#invitation-link').element.value
+    expect(new URL(link).origin).toBe(window.location.origin)
+    expect(new URLSearchParams(new URL(link).hash.slice(1)).get('token')).toBe('a+b /?')
+    await wrapper.findAll('button').find((button) => button.text() === 'Close')!.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text() === 'Invite User')!.trigger('click')
+    expect(wrapper.find('#invitation-link').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('#invitation-email').element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('shows a localized error for an existing email and retains the form', async () => {
+    createInvitationMock.mockRejectedValueOnce(new ApiError('Conflict', 'EMAIL_TAKEN', 409))
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Invite User')!.trigger('click')
+    await wrapper.get('#invitation-email').setValue('existing@example.com')
+    await wrapper.get('#create-invitation-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('This email address is already in use.')
+    expect(wrapper.get<HTMLInputElement>('#invitation-email').element.value).toBe('existing@example.com')
+    wrapper.unmount()
+  })
   it('mounts and fetches users on mount', async () => {
     mount(UsersPage, {
       global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },

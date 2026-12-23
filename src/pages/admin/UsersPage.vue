@@ -3,7 +3,8 @@
  * UsersPage — admin user management page.
  * Route: /settings/admin/users
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUsersStore } from '@/stores/users'
 import type { User } from '@/types/user'
@@ -20,6 +21,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const usersStore = useUsersStore()
 const toast = useToast()
+const router = useRouter()
 
 
 const deletingUser = ref<User | null>(null)
@@ -73,6 +75,58 @@ async function createUser(): Promise<void> {
   }
 }
 
+// Invitation links are shown only until the dialog is closed.
+const showInvitation = ref(false)
+const invitationEmail = ref('')
+const invitationError = ref<string | null>(null)
+const creatingInvitation = ref(false)
+const invitationLink = ref('')
+const invitationExpiry = ref('')
+const linkInput = ref<HTMLInputElement | null>(null)
+
+watch(showInvitation, (open) => {
+  if (!open) {
+    invitationEmail.value = ''
+    invitationError.value = null
+    invitationLink.value = ''
+    invitationExpiry.value = ''
+  }
+})
+
+async function createInvitation(): Promise<void> {
+  const email = invitationEmail.value.trim()
+  if (!email || creatingInvitation.value) return
+  invitationError.value = null
+  creatingInvitation.value = true
+  try {
+    const result = await usersStore.createInvitation(email)
+    if (!showInvitation.value) return
+    const hash = '#' + new URLSearchParams({ token: result.token }).toString()
+    const path = router.resolve({ name: 'accept-invitation', hash }).href
+    invitationLink.value = new URL(path, window.location.origin).href
+    invitationExpiry.value = new Date(result.expires_at).toLocaleString()
+  } catch (e) {
+    if (!showInvitation.value) return
+    invitationError.value = e instanceof ApiError
+      ? e.code === 'EMAIL_TAKEN' ? t('This email address is already in use.') : e.message
+      : t('Failed to create invitation.')
+  } finally {
+    creatingInvitation.value = false
+  }
+}
+
+async function copyInvitation(): Promise<void> {
+  try {
+    if (!navigator.clipboard) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(invitationLink.value)
+    toast.success(t('Invitation link copied.'))
+  } catch {
+    linkInput.value?.focus()
+    linkInput.value?.select()
+    toast.info(t('Select and copy the invitation link.'))
+  }
+}
+
 // Edit modal
 
 const editingUser = ref<User | null>(null)
@@ -122,17 +176,27 @@ function isOwnAccount(user: User): boolean {
           {{ t('Manage user accounts and roles.') }}
         </p>
       </div>
-      <button
-        @click="showCreate = true"
-        class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
-        type="button"
-      >
-        <Icon
-          name="plus"
-          class="h-4 w-4 mr-1.5"
-        />
-        {{ t('Create User') }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          @click="showInvitation = true"
+          :disabled="creatingInvitation"
+          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium hover:bg-muted"
+          type="button"
+        >
+          {{ t('Invite User') }}
+        </button>
+        <button
+          @click="showCreate = true"
+          class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
+          type="button"
+        >
+          <Icon
+            name="plus"
+            class="h-4 w-4 mr-1.5"
+          />
+          {{ t('Create User') }}
+        </button>
+      </div>
     </div>
 
     <div
@@ -378,6 +442,90 @@ function isOwnAccount(user: User): boolean {
           type="button"
         >
           {{ creating ? t('Creating…') : t('Create User') }}
+        </button>
+      </div>
+    </template>
+  </Modal>
+
+  <Modal
+    v-model="showInvitation"
+    :title="t('Invite User')"
+    :backdrop-closable="!creatingInvitation"
+    size="sm"
+  >
+    <form
+      v-if="!invitationLink"
+      id="create-invitation-form"
+      class="flex flex-col gap-3"
+      @submit.prevent="createInvitation"
+    >
+      <label
+        for="invitation-email"
+        class="text-sm font-medium"
+      >{{ t('Email') }}</label>
+      <input
+        id="invitation-email"
+        v-model="invitationEmail"
+        type="email"
+        required
+        :disabled="creatingInvitation"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+      >
+      <p
+        v-if="invitationError"
+        role="alert"
+        class="text-xs text-destructive"
+      >
+        {{ invitationError }}
+      </p>
+    </form>
+    <div
+      v-else
+      class="flex flex-col gap-3 text-sm"
+    >
+      <p>
+        {{ t('Share this invitation link privately. Creating another link for the same email invalidates this one.') }}
+      </p>
+      <label
+        for="invitation-link"
+        class="font-medium"
+      >{{ t('Invitation link') }}</label>
+      <input
+        id="invitation-link"
+        ref="linkInput"
+        :value="invitationLink"
+        readonly
+        class="w-full rounded-lg border border-border bg-background px-3 py-2"
+        @focus="($event.target as HTMLInputElement).select()"
+      >
+      <p class="text-muted-foreground">
+        {{ t('Expires') }} {{ invitationExpiry }}
+      </p>
+      <button
+        type="button"
+        class="self-start rounded-lg border border-border px-3 py-2 font-medium hover:bg-muted"
+        @click="copyInvitation"
+      >
+        {{ t('Copy link') }}
+      </button>
+    </div>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted"
+          @click="showInvitation = false"
+        >
+          {{ invitationLink ? t('Close') : t('Cancel') }}
+        </button>
+        <button
+          v-if="!invitationLink"
+          type="submit"
+          form="create-invitation-form"
+          :disabled="creatingInvitation || !invitationEmail.trim()"
+          class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {{ creatingInvitation ? t('Creating…') : t('Create invitation link') }}
         </button>
       </div>
     </template>

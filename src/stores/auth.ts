@@ -53,6 +53,16 @@ export const useAuthStore = defineStore('auth', () => {
     csrf_token?: string
   }
 
+  interface TwoFactorChallenge {
+    two_factor_required: true
+  }
+
+  function establishSession(res: MeResponse): void {
+    user.value = normalizeUser(res.user)
+    csrfToken.value = res.csrf_token ?? null
+    initialized.value = true
+  }
+
   /**
    * Pull the current session from `GET /auth/me`. Throws on any non-2xx —
    * callers are responsible for either surfacing the failure (refresh) or
@@ -100,11 +110,20 @@ export const useAuthStore = defineStore('auth', () => {
     return initPromise
   }
 
-  async function login(email: string, password: string): Promise<void> {
-    const res = (await api.post<MeResponse>('/auth/login', { email, password }))
-    user.value = normalizeUser(res.user)
-    csrfToken.value = res.csrf_token ?? null
-    initialized.value = true
+  async function login(email: string, password: string): Promise<'authenticated' | 'two-factor-required'> {
+    const res = await api.post<MeResponse | TwoFactorChallenge>('/auth/login', { email, password })
+    if ('two_factor_required' in res && res.two_factor_required) {
+      user.value = null
+      csrfToken.value = null
+      return 'two-factor-required'
+    }
+    establishSession(res as MeResponse)
+    return 'authenticated'
+  }
+
+  async function verifyTwoFactor(code: string): Promise<void> {
+    const res = await api.post<MeResponse>('/auth/login/two-factor', { code })
+    establishSession(res)
   }
 
   /**
@@ -225,6 +244,7 @@ export const useAuthStore = defineStore('auth', () => {
     init,
     refresh,
     login,
+    verifyTwoFactor,
     register,
     logout,
     changePassword,

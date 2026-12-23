@@ -48,6 +48,15 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
+  async function createInvitation(email: string): Promise<{ token: string; expires_at: string }> {
+    saving.value = true
+    try {
+      return await api.post<{ token: string; expires_at: string }>('/users/invitations', { email })
+    } finally {
+      saving.value = false
+    }
+  }
+
   async function updateUser(id: number, data: UpdateUserPayload): Promise<User> {
     saving.value = true
     error.value = null
@@ -126,5 +135,5 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  return { users, loading, saving, error, fetchUsers, createUser, updateUser, deleteUser, grantRole, revokeRole, setVerified }
+  return { users, loading, saving, error, fetchUsers, createUser, createInvitation, updateUser, deleteUser, grantRole, revokeRole, setVerified }
 })
