@@ -58,6 +58,10 @@ async function setup(): Promise<void> {
     uri.value = result.uri.startsWith('otpauth://totp/') ? result.uri : ''
     mode.value = 'verify'
   } catch (e) {
+    if (e instanceof ApiError && e.code === 'TWO_FACTOR_ALREADY_ENABLED') {
+      markEnabledWithoutCodes()
+      return
+    }
     error.value = e instanceof ApiError ? e.message : t('Failed to set up two-factor authentication.')
   } finally {
     password.value = ''
@@ -83,8 +87,9 @@ async function enable(): Promise<void> {
     recoveryCodes.value = result.recovery_codes
     mode.value = 'recovery'
   } catch (e) {
-    if ((!(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
-    if (e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED') {
+    const setupExpired = e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED'
+    if ((setupExpired || !(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
+    if (setupExpired) {
       reset()
       mode.value = 'setup'
     }
@@ -98,13 +103,17 @@ async function checkEnableStatus(): Promise<boolean> {
   try {
     const result = await api.get<{ enabled: boolean }>('/auth/two-factor')
     if (result?.enabled !== true) return false
-    reset()
-    enabled.value = true
-    recoveryDeliveryWarning.value = true
+    markEnabledWithoutCodes()
     return true
   } catch {
     return false
   }
+}
+
+function markEnabledWithoutCodes(): void {
+  reset()
+  enabled.value = true
+  recoveryDeliveryWarning.value = true
 }
 
 async function disable(): Promise<void> {
