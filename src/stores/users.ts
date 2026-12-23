@@ -8,6 +8,11 @@ import { api, ApiError } from '@/api/client'
 import { i18n } from '@/i18n'
 import type { User, PaginatedUsers, CreateUserPayload, UpdateUserPayload } from '@/types/user'
 
+interface CreateUserResponse {
+  user: User
+  verification_email_sent?: boolean
+}
+
 export const useUsersStore = defineStore('users', () => {
   const users = ref<User[]>([])
   const loading = ref(false)
@@ -33,19 +38,23 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  async function createUser(payload: CreateUserPayload): Promise<User> {
+  async function createUserWithStatus(payload: CreateUserPayload): Promise<CreateUserResponse> {
     saving.value = true
     error.value = null
     try {
-      const result = await api.post<{ user: User }>('/users', payload)
+      const result = await api.post<CreateUserResponse>('/users', payload)
       users.value.unshift(result.user)
-      return result.user
+      return result
     } catch (e) {
       error.value = e instanceof ApiError ? e.message : i18n.global.t('Failed to create user.')
       throw e
     } finally {
       saving.value = false
     }
+  }
+
+  async function createUser(payload: CreateUserPayload): Promise<User> {
+    return (await createUserWithStatus(payload)).user
   }
 
   async function createInvitation(email: string): Promise<{ token: string; expires_at: string }> {
@@ -135,5 +144,5 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  return { users, loading, saving, error, fetchUsers, createUser, createInvitation, updateUser, deleteUser, grantRole, revokeRole, setVerified }
+  return { users, loading, saving, error, fetchUsers, createUser, createUserWithStatus, createInvitation, updateUser, deleteUser, grantRole, revokeRole, setVerified }
 })

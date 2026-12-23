@@ -38,7 +38,7 @@ vi.mock('@/stores/users', () => ({
     loading: false,
     error: null,
     fetchUsers: fetchUsersMock,
-    createUser: createUserMock,
+    createUserWithStatus: createUserMock,
     createInvitation: createInvitationMock,
     updateUser: updateUserMock,
     deleteUser: deleteUserMock,
@@ -73,13 +73,14 @@ beforeEach(() => {
   revokeRoleMock.mockReset()
   toastMock.error.mockReset()
   toastMock.success.mockReset()
+  toastMock.warning.mockReset()
   getMock.mockReset()
 })
 
 describe('UsersPage', () => {
   it('creates a verified user with selected groups and resets choices on close', async () => {
     listGroupsMock.mockResolvedValue([{ id: 1, name: 'Design' }, { id: 2, name: 'Engineering' }])
-    createUserMock.mockResolvedValue({ id: 9 })
+    createUserMock.mockResolvedValue({ user: { id: 9 } })
     const wrapper = mount(UsersPage, {
       global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
     })
@@ -109,7 +110,7 @@ describe('UsersPage', () => {
 
   it('offers a retry when groups fail to load and omits unselected options', async () => {
     listGroupsMock.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ id: 3, name: 'Support' }])
-    createUserMock.mockResolvedValue({ id: 9 })
+    createUserMock.mockResolvedValue({ user: { id: 9 } })
     const wrapper = mount(UsersPage, {
       global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
     })
@@ -131,7 +132,7 @@ describe('UsersPage', () => {
   it('creates a user without groups while the optional group list is loading', async () => {
     let resolveGroups!: (groups: unknown[]) => void
     listGroupsMock.mockReturnValue(new Promise((resolve) => { resolveGroups = resolve }))
-    createUserMock.mockResolvedValue({ id: 9 })
+    createUserMock.mockResolvedValue({ user: { id: 9 } })
     const wrapper = mount(UsersPage, {
       global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
     })
@@ -145,6 +146,24 @@ describe('UsersPage', () => {
     expect(createUserMock).toHaveBeenCalledWith({ email: 'new@example.com', password: 'password123' })
     resolveGroups([{ id: 1, name: 'Old request' }])
     await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('warns when confirmation email fails after successful creation', async () => {
+    createUserMock.mockResolvedValue({ user: { id: 9 }, verification_email_sent: false })
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#create-email').setValue('new@example.com')
+    await wrapper.get('#create-password').setValue('password123')
+    await wrapper.findAll('button').filter((button) => button.text() === 'Create User').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(toastMock.warning).toHaveBeenCalledWith('User created. Confirmation email delivery failed.')
+    expect(toastMock.success).not.toHaveBeenCalled()
+    expect(wrapper.find('#create-email').exists()).toBe(false)
     wrapper.unmount()
   })
 

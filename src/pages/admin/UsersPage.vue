@@ -107,13 +107,17 @@ async function createUser(): Promise<void> {
   createError.value = null
   creating.value = true
   try {
-    await usersStore.createUser({
+    const result = await usersStore.createUserWithStatus({
       email: createForm.value.email,
       password: createForm.value.password,
       ...(createForm.value.verified ? { verified: true } : {}),
       ...(createForm.value.groupIds.length ? { group_ids: [...createForm.value.groupIds] } : {}),
     })
-    toast.success(t('User created.'))
+    if (result.verification_email_sent === false) {
+      toast.warning(t('User created. Confirmation email delivery failed.'))
+    } else {
+      toast.success(t('User created.'))
+    }
     showCreate.value = false
   } catch (e) {
     if (showCreate.value) createError.value = e instanceof ApiError ? e.message : t('Failed to create user.')

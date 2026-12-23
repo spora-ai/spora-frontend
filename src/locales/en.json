@@ -1269,6 +1269,7 @@
   "Use the template default": "Use the template default",
   "User": "User",
   "User created.": "User created.",
+  "User created. Confirmation email delivery failed.": "User created. Confirmation email delivery failed.",
   "User deleted.": "User deleted.",
   "User marked as unverified.": "User marked as unverified.",
   "User marked as verified.": "User marked as verified.",

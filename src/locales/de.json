@@ -1258,6 +1258,7 @@
   "Use the template default": "Vorlagen-Standard verwenden",
   "User": "Benutzer",
   "User created.": "Benutzer erstellt.",
+  "User created. Confirmation email delivery failed.": "Benutzer angelegt. Beim Versand der Bestätigungs-E-Mail ist ein Fehler aufgetreten.",
   "User deleted.": "Benutzer gelöscht.",
   "User marked as unverified.": "Der Benutzer wurde als unbestätigt markiert.",
   "User marked as verified.": "Der Benutzer wurde als bestätigt markiert.",

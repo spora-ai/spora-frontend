@@ -92,6 +92,15 @@ describe('useUsersStore', () => {
   })
 
   describe('createUser', () => {
+    it('keeps the created user and returns the email delivery status', async () => {
+      mockApi.post.mockResolvedValueOnce({ user: mockUser, verification_email_sent: false })
+      const store = useUsersStore()
+      const result = await store.createUserWithStatus({ email: mockUser.email, password: 'password123' })
+      expect(result.verification_email_sent).toBe(false)
+      expect(store.users).toEqual([mockUser])
+      expect(store.error).toBeNull()
+    })
+
     it('forwards verification and group assignments to the creation endpoint', async () => {
       mockApi.post.mockResolvedValueOnce({ user: mockUser })
       const store = useUsersStore()
