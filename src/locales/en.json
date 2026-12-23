@@ -1337,6 +1337,7 @@
   "Your new API key": "Your new API key",
   "Your password has been changed. You can now sign in.": "Your password has been changed. You can now sign in.",
   "Your picture is visible across the dashboard and navbar.": "Your picture is visible across the dashboard and navbar.",
+  "Your recovery codes are missing. Confirm your password to disable two-factor authentication, then set it up again for new codes.": "Your recovery codes are missing. Confirm your password to disable two-factor authentication, then set it up again for new codes.",
   "Your session has expired. Redirecting to login...": "Your session has expired. Redirecting to login...",
   "Your sign-in challenge expired. Please sign in again.": "Your sign-in challenge expired. Please sign in again.",
   "Your toggles below are still saved — they take effect the moment the operator re-enables dispatch. To turn it back on, set": "Your toggles below are still saved — they take effect the moment the operator re-enables dispatch. To turn it back on, set",

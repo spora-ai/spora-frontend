@@ -15,6 +15,7 @@ const secret = ref('')
 const uri = ref('')
 const recoveryCodes = ref<string[]>([])
 const copied = ref(false)
+const recoveryDeliveryWarning = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -72,12 +73,17 @@ async function enable(): Promise<void> {
     const result = await api.post<{ recovery_codes: string[] }>('/auth/two-factor/enable', {
       code: code.value,
     })
-    if (!Array.isArray(result?.recovery_codes)) throw new Error('Invalid enable response')
+    if (!Array.isArray(result?.recovery_codes) || result.recovery_codes.length === 0
+      || !result.recovery_codes.every((item) => typeof item === 'string' && item.length > 0)) {
+      throw new Error('Invalid enable response')
+    }
     reset()
     enabled.value = true
+    recoveryDeliveryWarning.value = false
     recoveryCodes.value = result.recovery_codes
     mode.value = 'recovery'
   } catch (e) {
+    if ((!(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
     if (e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED') {
       reset()
       mode.value = 'setup'
@@ -88,6 +94,19 @@ async function enable(): Promise<void> {
   }
 }
 
+async function checkEnableStatus(): Promise<boolean> {
+  try {
+    const result = await api.get<{ enabled: boolean }>('/auth/two-factor')
+    if (result?.enabled !== true) return false
+    reset()
+    enabled.value = true
+    recoveryDeliveryWarning.value = true
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function disable(): Promise<void> {
   if (!password.value || busy.value) return
   busy.value = true
@@ -95,6 +114,7 @@ async function disable(): Promise<void> {
   try {
     await api.post<{ enabled: false }>('/auth/two-factor/disable', { password: password.value })
     enabled.value = false
+    recoveryDeliveryWarning.value = false
     reset()
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : t('Failed to disable two-factor authentication.')
@@ -105,6 +125,8 @@ async function disable(): Promise<void> {
 }
 
 async function copyCodes(): Promise<void> {
+  error.value = ''
+  copied.value = false
   try {
     await navigator.clipboard.writeText(recoveryCodes.value.join('\n'))
     copied.value = true
@@ -150,6 +172,13 @@ onMounted(() => { void load() })
       class="text-sm text-destructive"
     >
       {{ error }}
+    </p>
+    <p
+      v-if="recoveryDeliveryWarning"
+      role="alert"
+      class="text-sm text-amber-700 dark:text-amber-400"
+    >
+      {{ t('Your recovery codes are missing. Confirm your password to disable two-factor authentication, then set it up again for new codes.') }}
     </p>
     <button
       v-if="enabled === null"

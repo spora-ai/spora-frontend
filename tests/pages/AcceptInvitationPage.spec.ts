@@ -42,6 +42,16 @@ async function fillForm(wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper'
   await passwords[1]!.setValue(confirmation)
 }
 
+function deferred() {
+  let resolve!: (value: unknown) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<unknown>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
 describe('AcceptInvitationPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -129,6 +139,33 @@ describe('AcceptInvitationPage', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('check your details')
+    wrapper.unmount()
+  })
+
+  it.each(['success', 'invalid', 'failure'] as const)('ignores a replaced invitation’s %s response', async (outcome) => {
+    const first = deferred()
+    const second = deferred()
+    post.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    const nextToken = 'b'.repeat(64)
+    await router.push('/invite#token=' + nextToken)
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe('')
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    expect(post).toHaveBeenLastCalledWith('/auth/invitations/accept', expect.objectContaining({ token: nextToken }))
+    if (outcome === 'success') first.resolve({ user: { id: 1 } })
+    else if (outcome === 'invalid') first.reject(new ApiError('Invalid', 'INVALID_INVITATION', 422))
+    else first.reject(new Error('offline'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Invitation accepted')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+    second.resolve({ user: { id: 2 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Invitation accepted')
     wrapper.unmount()
   })
 

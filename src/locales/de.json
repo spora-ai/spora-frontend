@@ -1324,6 +1324,7 @@
   "Your new API key": "Ihr neuer API-Schlüssel",
   "Your password has been changed. You can now sign in.": "Ihr Passwort wurde geändert. Sie können sich jetzt anmelden.",
   "Your picture is visible across the dashboard and navbar.": "Ihr Bild ist in der Übersicht und in der Navigationsleiste sichtbar.",
+  "Your recovery codes are missing. Confirm your password to disable two-factor authentication, then set it up again for new codes.": "Die Wiederherstellungscodes fehlen. Deaktivieren Sie die Zwei-Faktor-Authentifizierung mit Ihrem Passwort und richten Sie sie erneut ein, um neue Codes zu erhalten.",
   "Your session has expired. Redirecting to login...": "Ihre Sitzung ist abgelaufen. Sie werden zur Anmeldung weitergeleitet…",
   "Your sign-in challenge expired. Please sign in again.": "Die Anmeldung ist abgelaufen. Melden Sie sich erneut an.",
   "Your toggles below are still saved — they take effect the moment the operator re-enables dispatch. To turn it back on, set": "Ihre Schalter unten bleiben gespeichert — sie wirken, sobald der Betreiber den Versand wieder aktiviert. Um es wieder einzuschalten, setzen Sie",

@@ -19,6 +19,7 @@ function readToken(hash: string): string {
 // Keep the invitation in memory only. Replace the URL after reading the fragment
 // so it does not remain in the browser's history.
 let token = readToken(route.hash)
+let invitationGeneration = 0
 const displayName = ref('')
 const password = ref('')
 const confirmPassword = ref('')
@@ -48,7 +49,9 @@ function removeFragment(): void {
 onMounted(removeFragment)
 watch(() => route.hash, (hash) => {
   if (!hash) return
+  invitationGeneration++
   token = readToken(hash)
+  loading.value = false
   invalid.value = !token
   success.value = false
   error.value = ''
@@ -79,6 +82,7 @@ async function submit(): Promise<void> {
   }
 
   loading.value = true
+  const submittedGeneration = invitationGeneration
   try {
     await api.post('/auth/invitations/accept', {
       token,
@@ -86,11 +90,13 @@ async function submit(): Promise<void> {
       password: password.value,
       confirm_password: confirmPassword.value,
     })
+    if (submittedGeneration !== invitationGeneration) return
     success.value = true
     token = ''
     password.value = ''
     confirmPassword.value = ''
   } catch (e) {
+    if (submittedGeneration !== invitationGeneration) return
     if (e instanceof ApiError && e.code === 'INVALID_INVITATION') {
       invalid.value = true
       token = ''
@@ -104,7 +110,7 @@ async function submit(): Promise<void> {
       error.value = t('Could not accept the invitation. Please try again.')
     }
   } finally {
-    loading.value = false
+    if (submittedGeneration === invitationGeneration) loading.value = false
   }
 }
 </script>
