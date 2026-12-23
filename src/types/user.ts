@@ -31,6 +31,8 @@ export interface PaginatedUsers {
 export interface CreateUserPayload {
   email: string
   password: string
+  verified?: boolean
+  group_ids?: number[]
 }
 
 export interface UpdateUserPayload {

@@ -8,7 +8,9 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUsersStore } from '@/stores/users'
 import type { User } from '@/types/user'
+import type { Group } from '@/types/principal'
 import { ApiError } from '@/api/client'
+import { groupsApi } from '@/api/groups'
 import { useToast } from '@/composables/useToast'
 import { Icon } from '@spora-ai/components/icons'
 import Modal from '@/components/Modal.vue'
@@ -55,21 +57,66 @@ async function loadPage(page: number): Promise<void> {
 // Create modal
 
 const showCreate = ref(false)
-const createForm = ref({ email: '', password: '' })
+const createForm = ref({ email: '', password: '', verified: false, groupIds: [] as number[] })
 const creating = ref(false)
 const createError = ref<string | null>(null)
+const createGroups = ref<Group[]>([])
+const groupsLoading = ref(false)
+const groupsError = ref(false)
+let groupsRequest = 0
+
+async function loadCreateGroups(): Promise<void> {
+  const request = ++groupsRequest
+  groupsLoading.value = true
+  groupsError.value = false
+  try {
+    const groups = await groupsApi.list()
+    if (!Array.isArray(groups)) throw new Error('Invalid groups response')
+    if (request === groupsRequest) createGroups.value = groups
+  } catch {
+    if (request === groupsRequest) groupsError.value = true
+  } finally {
+    if (request === groupsRequest) groupsLoading.value = false
+  }
+}
+
+watch(showCreate, (open) => {
+  if (open) {
+    void loadCreateGroups()
+  } else {
+    groupsRequest++
+    groupsLoading.value = false
+    groupsError.value = false
+    createGroups.value = []
+    createForm.value = { email: '', password: '', verified: false, groupIds: [] }
+    createError.value = null
+  }
+})
+
+function updateCreateGroup(id: number, checked: boolean): void {
+  const selected = createForm.value.groupIds
+  if (checked && !selected.includes(id)) {
+    createForm.value.groupIds = [...selected, id]
+  } else if (!checked) {
+    createForm.value.groupIds = selected.filter((groupId) => groupId !== id)
+  }
+}
 
 async function createUser(): Promise<void> {
-  if (!createForm.value.email.trim() || !createForm.value.password) return
+  if (creating.value || !createForm.value.email.trim() || createForm.value.password.length < 8) return
   createError.value = null
   creating.value = true
   try {
-    await usersStore.createUser({ email: createForm.value.email, password: createForm.value.password })
+    await usersStore.createUser({
+      email: createForm.value.email,
+      password: createForm.value.password,
+      ...(createForm.value.verified ? { verified: true } : {}),
+      ...(createForm.value.groupIds.length ? { group_ids: [...createForm.value.groupIds] } : {}),
+    })
     toast.success(t('User created.'))
     showCreate.value = false
-    createForm.value = { email: '', password: '' }
   } catch (e) {
-    createError.value = e instanceof ApiError ? e.message : t('Failed to create user.')
+    if (showCreate.value) createError.value = e instanceof ApiError ? e.message : t('Failed to create user.')
   } finally {
     creating.value = false
   }
@@ -189,6 +236,7 @@ function isOwnAccount(user: User): boolean {
         </button>
         <button
           @click="showCreate = true"
+          :disabled="creating"
           class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
           type="button"
         >
@@ -420,6 +468,85 @@ function isOwnAccount(user: User): boolean {
           class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         >
       </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="create-verified"
+          v-model="createForm.verified"
+          type="checkbox"
+          aria-describedby="create-verified-description"
+          :disabled="creating"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="create-verified"
+            class="text-sm font-medium"
+          >{{ t('Verified') }}</label>
+          <p
+            id="create-verified-description"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t('Mark the email address as verified to allow immediate sign-in.') }}
+          </p>
+        </div>
+      </div>
+      <fieldset class="flex flex-col gap-2">
+        <legend class="text-sm font-medium">
+          {{ t('Assign groups (optional)') }}
+        </legend>
+        <p class="text-xs text-muted-foreground">
+          {{ t('Selected groups will be joined as a regular member.') }}
+        </p>
+        <output
+          v-if="groupsLoading"
+          class="block text-sm text-muted-foreground"
+        >
+          {{ t('Loading…') }}
+        </output>
+        <div
+          v-else-if="groupsError"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <p
+            role="alert"
+            class="text-xs text-destructive"
+          >
+            {{ t('Failed to load groups.') }}
+          </p>
+          <button
+            type="button"
+            class="text-sm underline"
+            @click="loadCreateGroups"
+          >
+            {{ t('Retry') }}
+          </button>
+        </div>
+        <p
+          v-else-if="createGroups.length === 0"
+          class="text-sm text-muted-foreground"
+        >
+          {{ t('No groups found.') }}
+        </p>
+        <div
+          v-else
+          class="max-h-40 overflow-y-auto space-y-2"
+        >
+          <label
+            v-for="group in createGroups"
+            :key="group.id"
+            class="flex items-start gap-2 text-sm"
+          >
+            <input
+              type="checkbox"
+              :checked="createForm.groupIds.includes(group.id)"
+              :disabled="creating"
+              class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+              @change="updateCreateGroup(group.id, ($event.target as HTMLInputElement).checked)"
+            >
+            {{ group.name }}
+          </label>
+        </div>
+      </fieldset>
       <p
         v-if="createError"
         role="alert"

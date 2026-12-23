@@ -92,6 +92,14 @@ describe('useUsersStore', () => {
   })
 
   describe('createUser', () => {
+    it('forwards verification and group assignments to the creation endpoint', async () => {
+      mockApi.post.mockResolvedValueOnce({ user: mockUser })
+      const store = useUsersStore()
+      const payload = { email: 'new@example.com', password: 'password123', verified: true, group_ids: [1, 2] }
+      await store.createUser(payload)
+      expect(mockApi.post).toHaveBeenCalledWith('/users', payload)
+    })
+
     it('posts to /users and prepends to users list', async () => {
       mockApi.post.mockResolvedValueOnce({ user: mockUser })
 

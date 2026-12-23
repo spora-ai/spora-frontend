@@ -22,6 +22,7 @@ vi.mock('@/api/client', () => ({
 const usersRef = ref<Array<{ id: number; email: string; display_name: string; roles: string[]; is_active: boolean; verified: boolean }>>([])
 const fetchUsersMock = vi.fn()
 const createUserMock = vi.fn()
+const { listGroupsMock } = vi.hoisted(() => ({ listGroupsMock: vi.fn() }))
 const createInvitationMock = vi.fn()
 const updateUserMock = vi.fn()
 const deleteUserMock = vi.fn()
@@ -30,6 +31,7 @@ const grantRoleMock = vi.fn()
 const revokeRoleMock = vi.fn()
 const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toastMock }))
+vi.mock('@/api/groups', () => ({ groupsApi: { list: listGroupsMock } }))
 vi.mock('@/stores/users', () => ({
   useUsersStore: () => ({
     get users() { return usersRef.value },
@@ -61,6 +63,8 @@ beforeEach(() => {
   fetchUsersMock.mockReset()
   fetchUsersMock.mockResolvedValue(undefined)
   createUserMock.mockReset()
+  listGroupsMock.mockReset()
+  listGroupsMock.mockResolvedValue([])
   createInvitationMock.mockReset()
   updateUserMock.mockReset()
   deleteUserMock.mockReset()
@@ -73,6 +77,77 @@ beforeEach(() => {
 })
 
 describe('UsersPage', () => {
+  it('creates a verified user with selected groups and resets choices on close', async () => {
+    listGroupsMock.mockResolvedValue([{ id: 1, name: 'Design' }, { id: 2, name: 'Engineering' }])
+    createUserMock.mockResolvedValue({ id: 9 })
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#create-verified').element.checked).toBe(false)
+    await wrapper.get('#create-email').setValue('new@example.com')
+    await wrapper.get('#create-password').setValue('password123')
+    await wrapper.get('#create-verified').setValue(true)
+    const groups = wrapper.findAll('fieldset input[type="checkbox"]')
+    await groups[0]!.setValue(true)
+    await groups[1]!.setValue(true)
+    await groups[0]!.setValue(false)
+    await groups[0]!.setValue(true)
+    await wrapper.findAll('button').filter((button) => button.text() === 'Create User').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(createUserMock).toHaveBeenCalledWith({
+      email: 'new@example.com', password: 'password123', verified: true, group_ids: [2, 1],
+    })
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#create-verified').element.checked).toBe(false)
+    expect(wrapper.findAll<HTMLInputElement>('fieldset input[type="checkbox"]').every((input) => !input.element.checked)).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers a retry when groups fail to load and omits unselected options', async () => {
+    listGroupsMock.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ id: 3, name: 'Support' }])
+    createUserMock.mockResolvedValue({ id: 9 })
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Failed to load groups')
+    await wrapper.findAll('button').find((button) => button.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Support')
+    await wrapper.get('#create-email').setValue('new@example.com')
+    await wrapper.get('#create-password').setValue('password123')
+    await wrapper.findAll('button').filter((button) => button.text() === 'Create User').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(createUserMock).toHaveBeenCalledWith({ email: 'new@example.com', password: 'password123' })
+    wrapper.unmount()
+  })
+
+  it('creates a user without groups while the optional group list is loading', async () => {
+    let resolveGroups!: (groups: unknown[]) => void
+    listGroupsMock.mockReturnValue(new Promise((resolve) => { resolveGroups = resolve }))
+    createUserMock.mockResolvedValue({ id: 9 })
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
+    expect(wrapper.get('output').text()).toContain('Loading')
+    await wrapper.get('#create-email').setValue('new@example.com')
+    await wrapper.get('#create-password').setValue('password123')
+    await wrapper.findAll('button').filter((button) => button.text() === 'Create User').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(createUserMock).toHaveBeenCalledWith({ email: 'new@example.com', password: 'password123' })
+    resolveGroups([{ id: 1, name: 'Old request' }])
+    await flushPromises()
+    wrapper.unmount()
+  })
+
   it('creates an invitation and clears the private link when closed', async () => {
     createInvitationMock.mockResolvedValueOnce({ token: 'a+b /?', expires_at: '2030-01-01T12:00:00Z' })
     const wrapper = mount(UsersPage, {
@@ -197,6 +272,8 @@ describe('UsersPage', () => {
     const wrapper = mount(UsersPage, {
       global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },
     })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Create User')!.trigger('click')
     await flushPromises()
     const vm = wrapper.vm as unknown as {
       createForm: { email: string; password: string }
