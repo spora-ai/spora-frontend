@@ -143,6 +143,24 @@ describe('AcceptInvitationPage', () => {
     wrapper.unmount()
   })
 
+  it('preserves a pending acceptance when the same invitation opens again', async () => {
+    const pending = deferred()
+    post.mockReturnValueOnce(pending.promise)
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await router.push('/invite#token=' + token)
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/invite')
+    expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe(' Jane Doe ')
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+    pending.resolve({ user: { id: 1 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Invitation accepted')
+    expect(post).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it.each(['success', 'invalid', 'failure'] as const)('ignores a replaced invitation’s %s response', async (outcome) => {
     const first = deferred()
     const second = deferred()

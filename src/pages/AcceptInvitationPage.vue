@@ -49,8 +49,13 @@ function removeFragment(): void {
 onMounted(removeFragment)
 watch(() => route.hash, (hash) => {
   if (!hash) return
+  const nextToken = readToken(hash)
+  if (nextToken && nextToken === token) {
+    removeFragment()
+    return
+  }
   invitationGeneration++
-  token = readToken(hash)
+  token = nextToken
   loading.value = false
   invalid.value = !token
   success.value = false
