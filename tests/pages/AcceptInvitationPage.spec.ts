@@ -82,6 +82,7 @@ describe('AcceptInvitationPage', () => {
       confirm_password: 'Password123!',
     })
     expect(wrapper.text()).toContain('Invitation accepted')
+    expect(wrapper.get('output').text()).toContain('Your account is ready')
     expect(wrapper.get('a').attributes('href')).toBe('/login')
     wrapper.unmount()
   })

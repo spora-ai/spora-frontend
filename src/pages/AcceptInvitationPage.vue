@@ -119,16 +119,13 @@ async function submit(): Promise<void> {
   <div class="min-h-screen flex items-center justify-center bg-background px-4">
     <div class="w-full max-w-sm space-y-8">
       <template v-if="success">
-        <div
-          class="text-center space-y-2"
-          role="status"
-        >
+        <div class="text-center space-y-2">
           <h1 class="text-2xl font-semibold">
             {{ t('Invitation accepted') }}
           </h1>
-          <p class="text-sm text-muted-foreground">
+          <output class="block text-sm text-muted-foreground">
             {{ t('Your account is ready. You can now sign in.') }}
-          </p>
+          </output>
         </div>
         <button
           v-if="auth.user"

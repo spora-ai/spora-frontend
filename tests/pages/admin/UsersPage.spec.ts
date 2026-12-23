@@ -108,6 +108,23 @@ describe('UsersPage', () => {
     expect(wrapper.get<HTMLInputElement>('#invitation-email').element.value).toBe('existing@example.com')
     wrapper.unmount()
   })
+
+  it.each([
+    [new ApiError('Server error', 'SERVER_ERROR', 500), 'Server error'],
+    [new Error('offline'), 'Failed to create invitation.'],
+  ])('shows the appropriate invitation error for %s', async (error, message) => {
+    createInvitationMock.mockRejectedValueOnce(error)
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Invite User')!.trigger('click')
+    await wrapper.get('#invitation-email').setValue('new@example.com')
+    await wrapper.get('#create-invitation-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(message)
+    wrapper.unmount()
+  })
   it('mounts and fetches users on mount', async () => {
     mount(UsersPage, {
       global: { stubs: { EditUserModal: EditUserModalStub, DeleteUserModal: DeleteUserModalStub, RouterLink: true } },

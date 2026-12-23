@@ -107,9 +107,11 @@ async function createInvitation(): Promise<void> {
     invitationExpiry.value = new Date(result.expires_at).toLocaleString()
   } catch (e) {
     if (!showInvitation.value) return
-    invitationError.value = e instanceof ApiError
-      ? e.code === 'EMAIL_TAKEN' ? t('This email address is already in use.') : e.message
-      : t('Failed to create invitation.')
+    if (e instanceof ApiError) {
+      invitationError.value = e.code === 'EMAIL_TAKEN' ? t('This email address is already in use.') : e.message
+    } else {
+      invitationError.value = t('Failed to create invitation.')
+    }
   } finally {
     creatingInvitation.value = false
   }
