@@ -61,6 +61,25 @@ watch(() => route.hash, (hash) => {
   removeFragment()
 })
 
+function handleAcceptanceError(failure: unknown): void {
+  switch (failure instanceof ApiError ? failure.code : undefined) {
+    case 'INVALID_INVITATION':
+      invalid.value = true
+      token = ''
+      password.value = ''
+      confirmPassword.value = ''
+      return
+    case 'EMAIL_TAKEN':
+      error.value = t('An account already exists for this email address.')
+      return
+    case 'VALIDATION_ERROR':
+      error.value = t('Could not accept the invitation. Please check your details.')
+      return
+    default:
+      error.value = t('Could not accept the invitation. Please try again.')
+  }
+}
+
 async function submit(): Promise<void> {
   if (!token || loading.value) return
   error.value = ''
@@ -97,18 +116,7 @@ async function submit(): Promise<void> {
     confirmPassword.value = ''
   } catch (e) {
     if (submittedGeneration !== invitationGeneration) return
-    if (e instanceof ApiError && e.code === 'INVALID_INVITATION') {
-      invalid.value = true
-      token = ''
-      password.value = ''
-      confirmPassword.value = ''
-    } else if (e instanceof ApiError && e.code === 'EMAIL_TAKEN') {
-      error.value = t('An account already exists for this email address.')
-    } else if (e instanceof ApiError && e.code === 'VALIDATION_ERROR') {
-      error.value = t('Could not accept the invitation. Please check your details.')
-    } else {
-      error.value = t('Could not accept the invitation. Please try again.')
-    }
+    handleAcceptanceError(e)
   } finally {
     if (submittedGeneration === invitationGeneration) loading.value = false
   }
