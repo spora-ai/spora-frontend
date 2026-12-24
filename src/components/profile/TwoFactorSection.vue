@@ -109,22 +109,26 @@ async function enable(): Promise<void> {
     recoveryCodes.value = result.recovery_codes
     mode.value = 'recovery'
   } catch (e) {
-    const setupExpired = e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED'
-    if ((setupExpired || !(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
-    if (setupExpired) {
-      reset()
-      mode.value = 'setup'
-      error.value = t('Your setup expired. Confirm your password to start again.')
-      return
-    }
-    codeInvalid.value = e instanceof ApiError && e.code === 'INVALID_TWO_FACTOR_CODE'
-    if (codeInvalid.value) {
-      error.value = t('Invalid authentication code.')
-    } else {
-      error.value = e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.')
-    }
+    await handleEnableFailure(e)
   } finally {
     busy.value = false
+  }
+}
+
+async function handleEnableFailure(e: unknown): Promise<void> {
+  const setupExpired = e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED'
+  if ((setupExpired || !(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
+  if (setupExpired) {
+    reset()
+    mode.value = 'setup'
+    error.value = t('Your setup expired. Confirm your password to start again.')
+    return
+  }
+  codeInvalid.value = e instanceof ApiError && e.code === 'INVALID_TWO_FACTOR_CODE'
+  if (codeInvalid.value) {
+    error.value = t('Invalid authentication code.')
+  } else {
+    error.value = e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.')
   }
 }
 
