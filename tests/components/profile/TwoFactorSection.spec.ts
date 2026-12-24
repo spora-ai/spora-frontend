@@ -1,5 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { QrcodeSvg } from 'qrcode.vue'
 import TwoFactorSection from '@/components/profile/TwoFactorSection.vue'
 import { api, ApiError } from '@/api/client'
 
@@ -44,6 +45,13 @@ describe('TwoFactorSection', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(post).toHaveBeenNthCalledWith(1, '/auth/two-factor/setup', { password: 'password' })
+    expect(wrapper.getComponent(QrcodeSvg).props()).toMatchObject({
+      value: 'otpauth://totp/Spora:user?secret=SECRET',
+      margin: 4,
+      level: 'M',
+    })
+    expect(wrapper.get('svg[role="img"]').attributes('aria-label')).toBe('Authenticator setup QR code')
+    expect(wrapper.get('details').attributes('open')).toBeUndefined()
     expect(wrapper.text()).toContain('SECRET')
     expect(wrapper.get('a').attributes('href')).toBe('otpauth://totp/Spora:user?secret=SECRET')
     await wrapper.get('#two-factor-code').setValue('123456')
@@ -52,6 +60,7 @@ describe('TwoFactorSection', () => {
     expect(post).toHaveBeenNthCalledWith(2, '/auth/two-factor/enable', { code: '123456' })
     expect(wrapper.text()).toContain('first')
     expect(wrapper.text()).not.toContain('SECRET')
+    expect(wrapper.findComponent(QrcodeSvg).exists()).toBe(false)
     await button(wrapper, 'Copy to clipboard').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('first\nsecond')
@@ -216,11 +225,13 @@ describe('TwoFactorSection', () => {
     await wrapper.get('#two-factor-code').setValue('123456')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('Invalid code')
-    expect(wrapper.find('#two-factor-code').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toBe('Invalid authentication code.')
+    expect(wrapper.get('#two-factor-code').attributes('aria-invalid')).toBe('true')
+    await wrapper.get('#two-factor-code').setValue('234567')
+    expect(wrapper.get('#two-factor-code').attributes('aria-invalid')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('Setup expired')
+    expect(wrapper.get('[role="alert"]').text()).toBe('Your setup expired. Confirm your password to start again.')
     expect(wrapper.find('#two-factor-password').exists()).toBe(true)
     expect(get).toHaveBeenCalledTimes(2)
     wrapper.unmount()
@@ -256,8 +267,13 @@ describe('TwoFactorSection', () => {
     wrapper.unmount()
   })
 
-  it('clears setup data on cancel and rejects non-authenticator links', async () => {
-    post.mockResolvedValue({ secret: 'SECRET', uri: 'https://example.com/SECRET' })
+  it('opens manual setup when the URI cannot be used to render a QR code', async () => {
+    post.mockResolvedValueOnce({ secret: 'SECRET', uri: 'https://example.com/SECRET' })
+    post.mockResolvedValueOnce({ secret: 'NEWSECRET', uri: 'otpauth://totp/Spora:user?secret=NEWSECRET' })
+    const writeText = vi.fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
     const wrapper = mount(TwoFactorSection)
     await flushPromises()
     await button(wrapper, 'Set up two-factor authentication').trigger('click')
@@ -265,8 +281,26 @@ describe('TwoFactorSection', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.findComponent(QrcodeSvg).exists()).toBe(false)
+    expect(wrapper.get('details').attributes('open')).toBeDefined()
+    await button(wrapper, 'Copy setup key').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('output').text()).toContain('Could not copy the setup key')
+    await button(wrapper, 'Copy setup key').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenLastCalledWith('SECRET')
+    expect(wrapper.get('output').text()).toBe('Setup key copied.')
     await button(wrapper, 'Cancel').trigger('click')
     expect(wrapper.text()).not.toContain('SECRET')
+    await button(wrapper, 'Set up two-factor authentication').trigger('click')
+    await wrapper.get('#two-factor-password').setValue('password')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.getComponent(QrcodeSvg).props('value')).toContain('NEWSECRET')
+    expect(wrapper.get('output').text()).toBe('')
+    await button(wrapper, 'Cancel').trigger('click')
+    expect(wrapper.findComponent(QrcodeSvg).exists()).toBe(false)
+    expect(wrapper.find('a').exists()).toBe(false)
     wrapper.unmount()
   })
 })

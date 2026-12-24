@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { QrcodeSvg } from 'qrcode.vue'
 import { api, ApiError } from '@/api/client'
 
 const { t } = useI18n()
@@ -16,6 +17,13 @@ const uri = ref('')
 const recoveryCodes = ref<string[]>([])
 const copied = ref(false)
 const recoveryDeliveryWarning = ref(false)
+const keyCopyStatus = ref<'idle' | 'copied' | 'failed'>('idle')
+const codeInvalid = ref(false)
+const stepFocus = ref<HTMLElement>()
+// Stay below the byte capacity of a QR code at error correction level M.
+const showQr = computed(() => uri.value !== '' && new TextEncoder().encode(uri.value).length <= 2048)
+
+watch(mode, () => stepFocus.value?.focus(), { flush: 'post' })
 
 async function load(): Promise<void> {
   loading.value = true
@@ -42,7 +50,15 @@ function reset(): void {
   uri.value = ''
   recoveryCodes.value = []
   copied.value = false
+  keyCopyStatus.value = 'idle'
+  codeInvalid.value = false
   error.value = ''
+}
+
+function provisioningUri(value: unknown, setupKey: string): string {
+  if (typeof value !== 'string' || !value.startsWith('otpauth://totp/')) return ''
+  const parsed = new URL(value)
+  return parsed.pathname.length > 1 && parsed.searchParams.get('secret') === setupKey ? value : ''
 }
 
 async function setup(): Promise<void> {
@@ -53,9 +69,9 @@ async function setup(): Promise<void> {
     const result = await api.post<{ secret: string; uri: string }>('/auth/two-factor/setup', {
       password: password.value,
     })
-    if (!result?.secret || !result?.uri) throw new Error('Invalid setup response')
+    if (typeof result?.secret !== 'string' || !result.secret) throw new Error('Invalid setup response')
     secret.value = result.secret
-    uri.value = result.uri.startsWith('otpauth://totp/') ? result.uri : ''
+    uri.value = provisioningUri(result.uri, result.secret)
     mode.value = 'verify'
   } catch (e) {
     if (e instanceof ApiError && e.code === 'TWO_FACTOR_ALREADY_ENABLED') {
@@ -73,6 +89,7 @@ async function enable(): Promise<void> {
   if (!/^\d{6}$/.test(code.value) || busy.value) return
   busy.value = true
   error.value = ''
+  codeInvalid.value = false
   try {
     const result = await api.post<{ recovery_codes: string[] }>('/auth/two-factor/enable', {
       code: code.value,
@@ -92,8 +109,12 @@ async function enable(): Promise<void> {
     if (setupExpired) {
       reset()
       mode.value = 'setup'
+      error.value = t('Your setup expired. Confirm your password to start again.')
+      return
     }
-    error.value = e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.')
+    codeInvalid.value = e instanceof ApiError && e.code === 'INVALID_TWO_FACTOR_CODE'
+    error.value = codeInvalid.value ? t('Invalid authentication code.')
+      : (e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.'))
   } finally {
     busy.value = false
   }
@@ -133,6 +154,19 @@ async function disable(): Promise<void> {
   }
 }
 
+async function copySetupKey(): Promise<void> {
+  const setupKey = secret.value
+  keyCopyStatus.value = 'idle'
+  let status: 'copied' | 'failed'
+  try {
+    await navigator.clipboard.writeText(setupKey)
+    status = 'copied'
+  } catch {
+    status = 'failed'
+  }
+  if (secret.value === setupKey) keyCopyStatus.value = status
+}
+
 async function copyCodes(): Promise<void> {
   error.value = ''
   copied.value = false
@@ -170,13 +204,13 @@ onMounted(() => { void load() })
       {{ t('Two-factor authentication') }}
     </h3>
     <p
-      v-if="enabled !== null"
+      v-if="enabled !== null && (mode === 'idle' || mode === 'recovery')"
       class="text-sm text-muted-foreground"
     >
       {{ enabled ? t('Two-factor authentication is enabled.') : t('Two-factor authentication is disabled.') }}
     </p>
     <p
-      v-if="error"
+      v-if="error && mode !== 'verify'"
       role="alert"
       class="text-sm text-destructive"
     >
@@ -200,8 +234,9 @@ onMounted(() => { void load() })
     </button>
     <div v-if="mode === 'idle' && enabled !== null">
       <button
+        ref="stepFocus"
         type="button"
-        class="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground"
+        class="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground"
         @click="mode = enabled ? 'disable' : 'setup'; error = ''"
       >
         {{ enabled ? t('Disable two-factor authentication') : t('Set up two-factor authentication') }}
@@ -210,32 +245,40 @@ onMounted(() => { void load() })
     <form
       v-if="mode === 'setup' || mode === 'disable'"
       class="space-y-3"
+      :aria-busy="busy"
       @submit.prevent="mode === 'setup' ? setup() : disable()"
     >
+      <p class="text-sm text-muted-foreground">
+        {{ mode === 'setup'
+          ? t('Confirm your password to set up an authenticator app.')
+          : t('After disabling two-factor authentication, signing in will only require your password.') }}
+      </p>
       <label
         for="two-factor-password"
         class="block text-sm font-medium"
-      >{{ t('Password') }}</label>
+      >{{ t('Current Password') }}</label>
       <input
         id="two-factor-password"
+        ref="stepFocus"
         v-model="password"
         type="password"
         autocomplete="current-password"
         required
         class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
       >
-      <div class="flex gap-3">
+      <div class="flex flex-wrap gap-3">
         <button
           type="submit"
           :disabled="busy || !password"
-          class="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+          class="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
         >
-          {{ mode === 'setup' ? t('Continue') : t('Disable two-factor authentication') }}
+          {{ mode === 'setup' ? (busy ? t('Confirming…') : t('Continue'))
+            : (busy ? t('Disabling…') : t('Disable two-factor authentication')) }}
         </button>
         <button
           type="button"
           :disabled="busy"
-          class="text-sm"
+          class="min-h-11 px-2 text-sm"
           @click="reset"
         >
           {{ t('Cancel') }}
@@ -244,45 +287,114 @@ onMounted(() => { void load() })
     </form>
     <form
       v-if="mode === 'verify'"
-      class="space-y-3"
+      class="space-y-4"
+      :aria-busy="busy"
       @submit.prevent="enable"
     >
-      <p class="text-sm">
-        {{ t('Add this key to your authenticator app, then enter its six-digit code.') }}
-      </p>
-      <code class="block break-all select-all rounded-lg bg-background p-3">{{ secret }}</code>
-      <a
-        v-if="uri"
-        :href="uri"
-        class="text-sm underline"
-      >{{ t('Open authenticator app') }}</a>
-      <label
-        for="two-factor-code"
-        class="block text-sm font-medium"
-      >{{ t('Authentication code') }}</label>
-      <input
-        id="two-factor-code"
-        v-model="code"
-        type="text"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        pattern="[0-9]{6}"
-        maxlength="6"
-        required
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+      <h4
+        ref="stepFocus"
+        tabindex="-1"
+        class="text-sm font-semibold"
       >
-      <div class="flex gap-3">
+        {{ t('Add an account to your authenticator app') }}
+      </h4>
+      <div :class="showQr ? 'grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]' : 'space-y-3'">
+        <QrcodeSvg
+          v-if="showQr"
+          :value="uri"
+          :size="192"
+          :margin="4"
+          level="M"
+          role="img"
+          :aria-label="t('Authenticator setup QR code')"
+          class="mx-auto h-auto max-w-full rounded-lg border border-border sm:mx-0"
+        />
+        <div class="min-w-0 space-y-3">
+          <p
+            v-if="showQr"
+            class="text-sm text-muted-foreground"
+          >
+            {{ t('Scan the QR code with your authenticator app.') }}
+          </p>
+          <p
+            v-else
+            class="text-sm text-muted-foreground"
+          >
+            {{ t('Use the setup key to add the account manually.') }}
+          </p>
+          <a
+            v-if="uri"
+            :href="uri"
+            class="inline-flex min-h-11 items-center rounded-md border border-border px-3 text-sm font-medium hover:bg-muted"
+          >{{ t('Open authenticator app on this device') }}</a>
+          <details :open="!showQr">
+            <summary class="w-fit cursor-pointer py-3 text-sm font-medium">
+              {{ t('Enter the setup key manually') }}
+            </summary>
+            <code class="mt-2 block break-all select-all rounded-lg bg-background p-3 text-sm">{{ secret }}</code>
+            <button
+              type="button"
+              class="min-h-11 text-sm underline"
+              @click="copySetupKey"
+            >
+              {{ t('Copy setup key') }}
+            </button>
+            <output
+              aria-live="polite"
+              class="block text-sm text-muted-foreground"
+            >
+              {{ keyCopyStatus === 'copied' ? t('Setup key copied.') : '' }}
+              {{ keyCopyStatus === 'failed' ? t('Could not copy the setup key. Select and copy it manually.') : '' }}
+            </output>
+          </details>
+        </div>
+      </div>
+      <div class="space-y-2 border-t border-border pt-4">
+        <label
+          for="two-factor-code"
+          class="block text-sm font-medium"
+        >{{ t('Authentication code') }}</label>
+        <p
+          id="two-factor-code-hint"
+          class="text-sm text-muted-foreground"
+        >
+          {{ t('Enter the six-digit code from your authenticator app.') }}
+        </p>
+        <input
+          id="two-factor-code"
+          v-model="code"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          required
+          :aria-invalid="codeInvalid || undefined"
+          :aria-describedby="error ? 'two-factor-code-hint two-factor-code-error' : 'two-factor-code-hint'"
+          class="w-full max-w-48 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm tracking-widest"
+          @input="codeInvalid = false; error = ''"
+        >
+        <p
+          v-if="error"
+          id="two-factor-code-error"
+          role="alert"
+          class="text-sm text-destructive"
+        >
+          {{ error }}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-3">
         <button
           type="submit"
           :disabled="busy || !/^\d{6}$/.test(code)"
-          class="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+          class="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
         >
-          {{ t('Enable two-factor authentication') }}
+          {{ busy ? t('Activating…') : t('Enable two-factor authentication') }}
         </button>
         <button
           type="button"
           :disabled="busy"
-          class="text-sm"
+          class="min-h-11 px-2 text-sm"
           @click="reset"
         >
           {{ t('Cancel') }}
@@ -293,10 +405,17 @@ onMounted(() => { void load() })
       v-if="mode === 'recovery'"
       class="space-y-3"
     >
+      <h4
+        ref="stepFocus"
+        tabindex="-1"
+        class="text-sm font-semibold"
+      >
+        {{ t('Recovery codes') }}
+      </h4>
       <p class="text-sm">
         {{ t('Save these recovery codes now. They will only be shown once.') }}
       </p>
-      <ul class="rounded-lg bg-background p-3 font-mono text-sm select-all">
+      <ul class="grid gap-x-4 gap-y-1 break-all rounded-lg bg-background p-3 font-mono text-sm select-all sm:grid-cols-2">
         <li
           v-for="recoveryCode in recoveryCodes"
           :key="recoveryCode"
@@ -307,21 +426,21 @@ onMounted(() => { void load() })
       <div class="flex flex-wrap gap-3">
         <button
           type="button"
-          class="text-sm underline"
+          class="min-h-11 text-sm underline"
           @click="copyCodes"
         >
           {{ copied ? t('Copied') : t('Copy to clipboard') }}
         </button>
         <button
           type="button"
-          class="text-sm underline"
+          class="min-h-11 text-sm underline"
           @click="saveCodes"
         >
           {{ t('Save recovery codes') }}
         </button>
         <button
           type="button"
-          class="text-sm underline"
+          class="min-h-11 text-sm underline"
           @click="reset"
         >
           {{ t('Done') }}
