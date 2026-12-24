@@ -14,7 +14,7 @@ vi.mock('@/api/client', () => ({
   api: { post: vi.fn() },
 }))
 
-const authMock = reactive({ user: null as { id: number } | null, logout: vi.fn() })
+const authMock = reactive({ user: null as { id: number } | null, logout: vi.fn(), logoutConfirmed: vi.fn() })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authMock }))
 
 const token = 'a'.repeat(64)
@@ -110,17 +110,40 @@ describe('AcceptInvitationPage', () => {
 
   it('keeps the existing session until the user explicitly signs out', async () => {
     authMock.user = { id: 2 }
-    authMock.logout.mockImplementationOnce(async () => { authMock.user = null })
+    authMock.logoutConfirmed.mockImplementationOnce(async () => { authMock.user = null })
     post.mockResolvedValueOnce({ user: { id: 1 } })
     const { wrapper, router } = await mountPage('/invite#token=' + token)
     await fillForm(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(authMock.logout).not.toHaveBeenCalled()
+    expect(authMock.logoutConfirmed).not.toHaveBeenCalled()
     expect(wrapper.get('a').attributes('href')).toBe('/dashboard')
     await wrapper.get('button').trigger('click')
     await flushPromises()
-    expect(authMock.logout).toHaveBeenCalledOnce()
+    expect(authMock.logoutConfirmed).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.name).toBe('login')
+    wrapper.unmount()
+  })
+
+  it('stays on the invitation success screen and allows retry when sign-out fails', async () => {
+    authMock.user = { id: 2 }
+    authMock.logoutConfirmed.mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(async () => { authMock.user = null })
+    post.mockResolvedValueOnce({ user: { id: 1 } })
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('accept-invitation')
+    expect(authMock.user).toEqual({ id: 2 })
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not sign out')
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(authMock.logoutConfirmed).toHaveBeenCalledTimes(2)
     expect(router.currentRoute.value.name).toBe('login')
     wrapper.unmount()
   })
@@ -129,7 +152,7 @@ describe('AcceptInvitationPage', () => {
     authMock.user = { id: 2 }
     const { wrapper } = await mountPage('/invite')
     expect(wrapper.get('a').attributes('href')).toBe('/dashboard')
-    expect(authMock.logout).not.toHaveBeenCalled()
+    expect(authMock.logoutConfirmed).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

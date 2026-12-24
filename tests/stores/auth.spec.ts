@@ -172,6 +172,38 @@ describe('useAuthStore', () => {
       expect(store.csrfToken).toBe(null)
       expect(store.initialized).toBe(false)
     })
+
+    it('preserves the local session when confirmed logout fails', async () => {
+      const store = useAuthStore()
+      store.user = { id: 1, email: 'test@example.com', username: 'u', name: 'U', is_admin: false, roles: [], verified: true }
+      store.csrfToken = 'live-csrf-token'
+      store.initialized = true
+      mockApi.post.mockRejectedValueOnce(new Error('network down'))
+
+      await expect(store.logoutConfirmed()).rejects.toThrow('network down')
+
+      expect(store.user?.id).toBe(1)
+      expect(store.csrfToken).toBe('live-csrf-token')
+      expect(store.initialized).toBe(true)
+    })
+
+    it.each(['receipt', 'already signed out'] as const)('clears the session after Core confirms logout via %s', async (outcome) => {
+      const store = useAuthStore()
+      store.user = { id: 1, email: 'test@example.com', username: 'u', name: 'U', is_admin: false, roles: [], verified: true }
+      store.csrfToken = 'live-csrf-token'
+      store.initialized = true
+      if (outcome === 'receipt') mockApi.post.mockResolvedValueOnce({ logged_out: true })
+      else {
+        const { ApiError } = await import('@/api/client')
+        mockApi.post.mockRejectedValueOnce(new ApiError('UNAUTHENTICATED', 'Not logged in', 401))
+      }
+
+      await store.logoutConfirmed()
+
+      expect(store.user).toBe(null)
+      expect(store.csrfToken).toBe(null)
+      expect(store.initialized).toBe(false)
+    })
   })
 
   describe('register', () => {

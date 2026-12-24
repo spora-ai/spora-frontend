@@ -142,6 +142,22 @@ export const useAuthStore = defineStore('auth', () => {
     await api.post('/auth/logout').catch((e) => {
       log.warn('[auth] logout request failed; clearing local session anyway', e)
     })
+    clearSession()
+  }
+
+  /** Wait for Core to confirm that the previous session has ended. */
+  async function logoutConfirmed(): Promise<void> {
+    try {
+      const result = await api.post<{ logged_out: boolean }>('/auth/logout')
+      if (result?.logged_out !== true) throw new Error('Invalid logout response')
+    } catch (e) {
+      // The first logout may have succeeded before its response was lost.
+      if (!(e instanceof ApiError && e.status === 401 && e.code === 'UNAUTHENTICATED')) throw e
+    }
+    clearSession()
+  }
+
+  function clearSession(): void {
     user.value = null
     csrfToken.value = null
     initPromise = null
@@ -247,6 +263,7 @@ export const useAuthStore = defineStore('auth', () => {
     verifyTwoFactor,
     register,
     logout,
+    logoutConfirmed,
     changePassword,
     updateAccount,
     uploadProfilePicture,

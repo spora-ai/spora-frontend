@@ -188,6 +188,32 @@ describe('UsersPage', () => {
     wrapper.unmount()
   })
 
+  it('keeps the invitation dialog open until an in-flight link is visible', async () => {
+    let resolveInvitation!: (result: { token: string; expires_at: string }) => void
+    createInvitationMock.mockReturnValueOnce(new Promise((resolve) => { resolveInvitation = resolve }))
+    const wrapper = mount(UsersPage, {
+      global: { stubs: { EditUserModal: true, DeleteUserModal: true, teleport: true } },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Invite User')!.trigger('click')
+    await wrapper.get('#invitation-email').setValue('new@example.com')
+    await wrapper.get('#create-invitation-form').trigger('submit')
+
+    const cancel = wrapper.findAll('button').find((button) => button.text() === 'Cancel')!
+    expect(cancel.attributes('disabled')).toBeDefined()
+    await cancel.trigger('click')
+    await wrapper.get('button[aria-label="Close dialog"]').trigger('click')
+    const backdrop = wrapper.findAll('button').find((button) => button.classes().includes('absolute'))!
+    await backdrop.trigger('click')
+    expect(wrapper.find('#create-invitation-form').exists()).toBe(true)
+
+    resolveInvitation({ token: 'issued-token', expires_at: '2030-01-01T12:00:00Z' })
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#invitation-link').element.value).toContain('issued-token')
+    expect(wrapper.find('#create-invitation-form').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows a localized error for an existing email and retains the form', async () => {
     createInvitationMock.mockRejectedValueOnce(new ApiError('Conflict', 'EMAIL_TAKEN', 409))
     const wrapper = mount(UsersPage, {

@@ -32,12 +32,12 @@ const signingOut = ref(false)
 async function signOutAndSignIn(): Promise<void> {
   if (signingOut.value) return
   signingOut.value = true
-  try {
-    await auth.logout()
-    await router.push({ name: 'login' })
-  } finally {
+  error.value = ''
+  await auth.logoutConfirmed().then(() => router.push({ name: 'login' }), () => {
+    error.value = t('Could not sign out. Please try again.')
+  }).finally(() => {
     signingOut.value = false
-  }
+  })
 }
 
 function removeFragment(): void {
@@ -139,6 +139,13 @@ async function submit(): Promise<void> {
           <output class="block text-sm text-muted-foreground">
             {{ t('Your account is ready. You can now sign in.') }}
           </output>
+          <p
+            v-if="error"
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            {{ error }}
+          </p>
         </div>
         <button
           v-if="auth.user"

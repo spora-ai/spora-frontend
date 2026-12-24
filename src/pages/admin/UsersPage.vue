@@ -128,9 +128,16 @@ async function createUser(): Promise<void> {
 
 // Invitation links are shown only until the dialog is closed.
 const showInvitation = ref(false)
+const creatingInvitation = ref(false)
+const isInvitationOpen = computed({
+  get: () => showInvitation.value,
+  set: (open: boolean) => {
+    if (!open && creatingInvitation.value) return
+    showInvitation.value = open
+  },
+})
 const invitationEmail = ref('')
 const invitationError = ref<string | null>(null)
-const creatingInvitation = ref(false)
 const invitationLink = ref('')
 const invitationExpiry = ref('')
 const linkInput = ref<HTMLInputElement | null>(null)
@@ -581,7 +588,7 @@ function isOwnAccount(user: User): boolean {
   </Modal>
 
   <Modal
-    v-model="showInvitation"
+    v-model="isInvitationOpen"
     :title="t('Invite User')"
     :backdrop-closable="!creatingInvitation"
     size="sm"
@@ -590,6 +597,7 @@ function isOwnAccount(user: User): boolean {
       v-if="!invitationLink"
       id="create-invitation-form"
       class="flex flex-col gap-3"
+      :aria-busy="creatingInvitation"
       @submit.prevent="createInvitation"
     >
       <label
@@ -646,8 +654,9 @@ function isOwnAccount(user: User): boolean {
       <div class="flex justify-end gap-2">
         <button
           type="button"
-          class="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted"
-          @click="showInvitation = false"
+          class="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          :disabled="creatingInvitation"
+          @click="isInvitationOpen = false"
         >
           {{ invitationLink ? t('Close') : t('Cancel') }}
         </button>

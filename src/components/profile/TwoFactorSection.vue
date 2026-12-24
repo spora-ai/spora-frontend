@@ -25,13 +25,18 @@ const showQr = computed(() => uri.value !== '' && new TextEncoder().encode(uri.v
 
 watch(mode, () => stepFocus.value?.focus(), { flush: 'post' })
 
+async function fetchStatus(): Promise<boolean> {
+  const result = await api.get<{ enabled: boolean }>('/auth/two-factor')
+  if (typeof result?.enabled !== 'boolean') throw new Error('Invalid two-factor status')
+  return result.enabled
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const result = await api.get<{ enabled: boolean }>('/auth/two-factor')
-    if (typeof result?.enabled !== 'boolean') throw new Error('Invalid two-factor status')
-    enabled.value = result.enabled
+    enabled.value = await fetchStatus()
+    if (!enabled.value) recoveryDeliveryWarning.value = false
   } catch (e) {
     // Older servers do not expose this optional endpoint.
     if (!(e instanceof ApiError && [404, 405, 501].includes(e.status))) {
@@ -113,8 +118,11 @@ async function enable(): Promise<void> {
       return
     }
     codeInvalid.value = e instanceof ApiError && e.code === 'INVALID_TWO_FACTOR_CODE'
-    error.value = codeInvalid.value ? t('Invalid authentication code.')
-      : (e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.'))
+    if (codeInvalid.value) {
+      error.value = t('Invalid authentication code.')
+    } else {
+      error.value = e instanceof ApiError ? e.message : t('Failed to enable two-factor authentication.')
+    }
   } finally {
     busy.value = false
   }
@@ -122,8 +130,7 @@ async function enable(): Promise<void> {
 
 async function checkEnableStatus(): Promise<boolean> {
   try {
-    const result = await api.get<{ enabled: boolean }>('/auth/two-factor')
-    if (result?.enabled !== true) return false
+    if (!await fetchStatus()) return false
     markEnabledWithoutCodes()
     return true
   } catch {
@@ -142,16 +149,38 @@ async function disable(): Promise<void> {
   busy.value = true
   error.value = ''
   try {
-    await api.post<{ enabled: false }>('/auth/two-factor/disable', { password: password.value })
-    enabled.value = false
-    recoveryDeliveryWarning.value = false
-    reset()
+    const result = await api.post<{ enabled: false }>('/auth/two-factor/disable', { password: password.value })
+    if (result?.enabled !== false) throw new Error('Invalid two-factor disable response')
+    markDisabled()
   } catch (e) {
+    if (isUncertainDisableFailure(e) && await checkDisableStatus()) return
     error.value = e instanceof ApiError ? e.message : t('Failed to disable two-factor authentication.')
   } finally {
     password.value = ''
     busy.value = false
   }
+}
+
+function isUncertainDisableFailure(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.code === 'INVALID_JSON'
+}
+
+async function checkDisableStatus(): Promise<boolean> {
+  try {
+    if (await fetchStatus()) return false
+    markDisabled()
+  } catch {
+    reset()
+    enabled.value = null
+    error.value = t('Could not confirm whether two-factor authentication was disabled. Check the status again.')
+  }
+  return true
+}
+
+function markDisabled(): void {
+  enabled.value = false
+  recoveryDeliveryWarning.value = false
+  reset()
 }
 
 async function copySetupKey(): Promise<void> {
@@ -217,7 +246,7 @@ onMounted(() => { void load() })
       {{ error }}
     </p>
     <p
-      v-if="recoveryDeliveryWarning"
+      v-if="enabled === true && recoveryDeliveryWarning"
       role="alert"
       class="text-sm text-amber-700 dark:text-amber-400"
     >
