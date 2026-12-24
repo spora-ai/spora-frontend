@@ -208,8 +208,7 @@ describe('TwoFactorSection', () => {
     wrapper.unmount()
   })
 
-  it('keeps the setup and error when the enable status cannot be checked', async () => {
-    get.mockResolvedValueOnce({ enabled: false }).mockRejectedValueOnce(new Error('offline'))
+  it('keeps the setup and error when Core confirms two-factor authentication is disabled', async () => {
     post.mockResolvedValueOnce({ secret: 'SECRET', uri: 'otpauth://totp/Spora:user?secret=SECRET' })
     post.mockRejectedValueOnce(new Error('lost response'))
     const wrapper = mount(TwoFactorSection)
@@ -226,12 +225,11 @@ describe('TwoFactorSection', () => {
     wrapper.unmount()
   })
 
-  it('recovers active status after a lost response and failed status check on retry', async () => {
+  it('shows an unknown status until retry confirms activation without recovery codes', async () => {
     get.mockResolvedValueOnce({ enabled: false }).mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ enabled: true })
     post.mockResolvedValueOnce({ secret: 'SECRET', uri: 'otpauth://totp/Spora:user?secret=SECRET' })
     post.mockRejectedValueOnce(new Error('lost response'))
-    post.mockRejectedValueOnce(new ApiError('Setup expired', 'TWO_FACTOR_SETUP_EXPIRED', 422))
     const wrapper = mount(TwoFactorSection)
     await flushPromises()
     await button(wrapper, 'Set up two-factor authentication').trigger('click')
@@ -241,13 +239,17 @@ describe('TwoFactorSection', () => {
     await wrapper.get('#two-factor-code').setValue('123456')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.find('#two-factor-code').exists()).toBe(true)
-    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).not.toContain('Two-factor authentication is disabled.')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not confirm whether two-factor authentication was enabled.')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.findComponent(QrcodeSvg).exists()).toBe(false)
+    await button(wrapper, 'Retry').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Two-factor authentication is enabled.')
     expect(wrapper.get('[role="alert"]').text()).toContain('recovery codes are missing')
     expect(wrapper.find('form').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('SECRET')
+    expect(post).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 

@@ -202,9 +202,9 @@ describe('UsersPage', () => {
     const cancel = wrapper.findAll('button').find((button) => button.text() === 'Cancel')!
     expect(cancel.attributes('disabled')).toBeDefined()
     await cancel.trigger('click')
+    await wrapper.get('button[aria-label="Close"]').trigger('click')
+    expect(wrapper.find('#create-invitation-form').exists()).toBe(true)
     await wrapper.get('button[aria-label="Close dialog"]').trigger('click')
-    const backdrop = wrapper.findAll('button').find((button) => button.classes().includes('absolute'))!
-    await backdrop.trigger('click')
     expect(wrapper.find('#create-invitation-form').exists()).toBe(true)
 
     resolveInvitation({ token: 'issued-token', expires_at: '2030-01-01T12:00:00Z' })
@@ -230,8 +230,10 @@ describe('UsersPage', () => {
   })
 
   it.each([
-    [new ApiError('Server error', 'SERVER_ERROR', 500), 'Server error'],
-    [new Error('offline'), 'Failed to create invitation.'],
+    [new ApiError('Server error', 'SERVER_ERROR', 500), 'We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.'],
+    [new ApiError('Bad gateway', 'SERVER_ERROR', 502), 'We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.'],
+    [new ApiError('Malformed response', 'INVALID_JSON', 200), 'We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.'],
+    [new Error('offline'), 'We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.'],
   ])('shows the appropriate invitation error for %s', async (error, message) => {
     createInvitationMock.mockRejectedValueOnce(error)
     const wrapper = mount(UsersPage, {

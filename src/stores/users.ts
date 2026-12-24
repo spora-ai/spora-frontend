@@ -13,6 +13,8 @@ interface CreateUserResponse {
   verification_email_sent?: boolean
 }
 
+const INVITATION_REQUEST_TIMEOUT_MS = 30_000
+
 export const useUsersStore = defineStore('users', () => {
   const users = ref<User[]>([])
   const loading = ref(false)
@@ -59,9 +61,26 @@ export const useUsersStore = defineStore('users', () => {
 
   async function createInvitation(email: string): Promise<{ token: string; expires_at: string }> {
     saving.value = true
+    const controller = new AbortController()
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort()
+        reject(new Error('Invitation request timed out'))
+      }, INVITATION_REQUEST_TIMEOUT_MS)
+    })
     try {
-      return await api.post<{ token: string; expires_at: string }>('/users/invitations', { email })
+      const result = await Promise.race([
+        api.post<{ token: string; expires_at: string }>('/users/invitations', { email }, { signal: controller.signal }),
+        timeout,
+      ])
+      if (typeof result?.token !== 'string' || !/^[a-f0-9]{64}$/.test(result.token)
+        || typeof result.expires_at !== 'string' || !Number.isFinite(Date.parse(result.expires_at))) {
+        throw new Error('Invitation response was invalid')
+      }
+      return result
     } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
       saving.value = false
     }
   }

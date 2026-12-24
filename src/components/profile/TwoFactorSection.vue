@@ -117,7 +117,7 @@ async function enable(): Promise<void> {
 
 async function handleEnableFailure(e: unknown): Promise<void> {
   const setupExpired = e instanceof ApiError && e.code === 'TWO_FACTOR_SETUP_EXPIRED'
-  if ((setupExpired || !(e instanceof ApiError) || e.status >= 500) && await checkEnableStatus()) return
+  if ((setupExpired || isUncertainRequestFailure(e)) && await reconcileEnableStatus()) return
   if (setupExpired) {
     reset()
     mode.value = 'setup'
@@ -132,14 +132,17 @@ async function handleEnableFailure(e: unknown): Promise<void> {
   }
 }
 
-async function checkEnableStatus(): Promise<boolean> {
+async function reconcileEnableStatus(): Promise<boolean> {
   try {
     if (!await fetchStatus()) return false
     markEnabledWithoutCodes()
-    return true
   } catch {
-    return false
+    reset()
+    enabled.value = null
+    recoveryDeliveryWarning.value = true
+    error.value = t('Could not confirm whether two-factor authentication was enabled. Check the status again.')
   }
+  return true
 }
 
 function markEnabledWithoutCodes(): void {
@@ -157,7 +160,7 @@ async function disable(): Promise<void> {
     if (result?.enabled !== false) throw new Error('Invalid two-factor disable response')
     markDisabled()
   } catch (e) {
-    if (isUncertainDisableFailure(e) && await checkDisableStatus()) return
+    if (isUncertainRequestFailure(e) && await checkDisableStatus()) return
     error.value = e instanceof ApiError ? e.message : t('Failed to disable two-factor authentication.')
   } finally {
     password.value = ''
@@ -165,7 +168,7 @@ async function disable(): Promise<void> {
   }
 }
 
-function isUncertainDisableFailure(error: unknown): boolean {
+function isUncertainRequestFailure(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.code === 'INVALID_JSON'
 }
 

@@ -31,6 +31,12 @@ export class ApiError extends Error {
 }
 
 type SessionExpiredHandler = () => void
+type RequestOptions = {
+  /** Skip global expiry handling for a request whose 401 is an expected result. */
+  suppressSessionExpired?: boolean
+  /** Abort this request when its owner no longer needs the response. */
+  signal?: AbortSignal
+}
 let _sessionExpiredHandler: SessionExpiredHandler | null = null
 
 export function setupSessionHandler(handler: SessionExpiredHandler): void {
@@ -90,13 +96,14 @@ function buildError(body: Record<string, unknown> | null, status: number): ApiEr
   return new ApiError(message, code, status)
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = buildHeaders(init)
   await injectCsrfIfNeeded(method, headers)
 
   const response = await fetch(`${BASE_URL}/api/v1${path}`, {
     ...init,
+    ...(options.signal ? { signal: options.signal } : {}),
     credentials: 'include',
     headers,
   })
@@ -104,7 +111,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await parseBody(response)
 
   if (!response.ok) {
-    await handleErrorResponse(method, path, response, body)
+    await handleErrorResponse(method, path, response, body, options)
     throw buildError(body, response.status)
   }
 
@@ -146,9 +153,11 @@ async function handleErrorResponse(
   path: string,
   response: Response,
   body: Record<string, unknown> | null,
+  options: RequestOptions,
 ): Promise<void> {
   const err = body?.error as Record<string, string> | undefined
   if (response.status === 401 && err?.code === 'UNAUTHENTICATED') {
+    if (options.suppressSessionExpired) return
     // Routed to the session-expiry toast — keep the dev signal at debug
     // level so we don't double-notify the user via the console.
     log.debug(`${method} ${path} → 401 UNAUTHENTICATED (session expired)`)
@@ -218,8 +227,8 @@ export const api = {
     const suffix = query ? buildQueryString(query) : ''
     return request<T>(path + suffix)
   },
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }, options),
   postForm: <T>(path: string, body: FormData) =>
     request<T>(path, { method: 'POST', body }),
   patch: <T>(path: string, body: unknown) =>

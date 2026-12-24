@@ -135,7 +135,7 @@ describe('useUsersStore', () => {
       mockApi.post.mockResolvedValueOnce(invitation)
       const store = useUsersStore()
       expect(await store.createInvitation('new@example.com')).toEqual(invitation)
-      expect(mockApi.post).toHaveBeenCalledWith('/users/invitations', { email: 'new@example.com' })
+      expect(mockApi.post).toHaveBeenCalledWith('/users/invitations', { email: 'new@example.com' }, { signal: expect.any(AbortSignal) })
       expect(store.users).toEqual([])
       expect(store.saving).toBe(false)
     })
@@ -145,6 +145,34 @@ describe('useUsersStore', () => {
       const store = useUsersStore()
       await expect(store.createInvitation('existing@example.com')).rejects.toThrow(ApiError)
       expect(store.error).toBeNull()
+      expect(store.saving).toBe(false)
+    })
+
+    it('aborts and bounds an invitation request that never settles', async () => {
+      vi.useFakeTimers()
+      mockApi.post.mockReturnValueOnce(new Promise(() => {}))
+      const store = useUsersStore()
+      const request = store.createInvitation('new@example.com')
+      const rejection = expect(request).rejects.toThrow('Invitation request timed out')
+      const options = mockApi.post.mock.calls[0]?.[2] as { signal: AbortSignal }
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      await rejection
+      expect(options.signal.aborted).toBe(true)
+      expect(store.saving).toBe(false)
+    })
+
+    it('treats a transport failure as an uncertain invitation outcome', async () => {
+      mockApi.post.mockRejectedValueOnce(new TypeError('offline'))
+      const store = useUsersStore()
+      await expect(store.createInvitation('new@example.com')).rejects.toThrow('offline')
+      expect(store.saving).toBe(false)
+    })
+
+    it('rejects a malformed successful invitation receipt', async () => {
+      mockApi.post.mockResolvedValueOnce({ token: undefined, expires_at: 'not-a-date' })
+      const store = useUsersStore()
+      await expect(store.createInvitation('new@example.com')).rejects.toThrow('Invitation response was invalid')
       expect(store.saving).toBe(false)
     })
   })

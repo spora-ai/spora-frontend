@@ -165,14 +165,20 @@ async function createInvitation(): Promise<void> {
     invitationExpiry.value = new Date(result.expires_at).toLocaleString()
   } catch (e) {
     if (!showInvitation.value) return
-    if (e instanceof ApiError) {
-      invitationError.value = e.code === 'EMAIL_TAKEN' ? t('This email address is already in use.') : e.message
-    } else {
-      invitationError.value = t('Failed to create invitation.')
-    }
+    invitationError.value = invitationErrorMessage(e)
   } finally {
     creatingInvitation.value = false
   }
+}
+
+function invitationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'EMAIL_TAKEN') {
+    return t('This email address is already in use.')
+  }
+  if (error instanceof ApiError && error.status !== 408 && error.status < 500 && error.code !== 'INVALID_JSON') {
+    return error.message
+  }
+  return t('We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.')
 }
 
 async function copyInvitation(): Promise<void> {

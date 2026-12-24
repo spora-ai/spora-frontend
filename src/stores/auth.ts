@@ -148,7 +148,9 @@ export const useAuthStore = defineStore('auth', () => {
   /** Wait for Core to confirm that the previous session has ended. */
   async function logoutConfirmed(): Promise<void> {
     try {
-      const result = await api.post<{ logged_out: boolean }>('/auth/logout')
+      const result = await api.post<{ logged_out: boolean }>('/auth/logout', undefined, {
+        suppressSessionExpired: true,
+      })
       if (result?.logged_out !== true) throw new Error('Invalid logout response')
     } catch (e) {
       // The first logout may have succeeded before its response was lost.

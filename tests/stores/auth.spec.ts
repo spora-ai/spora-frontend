@@ -203,6 +203,7 @@ describe('useAuthStore', () => {
       expect(store.user).toBe(null)
       expect(store.csrfToken).toBe(null)
       expect(store.initialized).toBe(false)
+      expect(mockApi.post).toHaveBeenCalledWith('/auth/logout', undefined, { suppressSessionExpired: true })
     })
   })
 
