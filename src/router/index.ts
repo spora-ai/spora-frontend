@@ -57,6 +57,11 @@ const router = createRouter({
     },
     guestRoute('/forgot-password', 'forgot-password', () => import('@/pages/ForgotPasswordPage.vue')),
     {
+      path: '/invite',
+      name: 'accept-invitation',
+      component: () => import('@/pages/AcceptInvitationPage.vue'),
+    },
+    {
       // The route is logically public: the API authorizes via selector+token,
       // and the backend returns kind: 'signup'|'change' so the page can branch
       // the UI without a guest-only redirect (which previously blocked
@@ -226,7 +231,7 @@ function guardTarget(to: RouteLocationNormalized, auth: AuthStore): { name: stri
   // derivation `/auth/me` feeds. `verify-email` stays exempt so an
   // email-change confirmation still works for a signed-in user without
   // console access.
-  if (auth.user !== null && !auth.canAccessConsole && to.name !== 'verify-email') {
+  if (auth.user !== null && !auth.canAccessConsole && to.name !== 'verify-email' && to.name !== 'accept-invitation') {
     return { name: 'no-access' }
   }
   if (to.meta.requiresAuth && !auth.user) {
@@ -256,7 +261,9 @@ router.beforeEach(async (to) => {
   await Promise.all(inits)
 
   markStaleCaches(auth, groups, agents)
-  prefetchGroups(auth, groups)
+  if (to.name !== 'accept-invitation') {
+    prefetchGroups(auth, groups)
+  }
   return guardTarget(to, auth)
 })
 

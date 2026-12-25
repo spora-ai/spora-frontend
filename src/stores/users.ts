@@ -8,6 +8,13 @@ import { api, ApiError } from '@/api/client'
 import { i18n } from '@/i18n'
 import type { User, PaginatedUsers, CreateUserPayload, UpdateUserPayload } from '@/types/user'
 
+interface CreateUserResponse {
+  user: User
+  verification_email_sent?: boolean
+}
+
+const INVITATION_REQUEST_TIMEOUT_MS = 30_000
+
 export const useUsersStore = defineStore('users', () => {
   const users = ref<User[]>([])
   const loading = ref(false)
@@ -33,17 +40,47 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  async function createUser(payload: CreateUserPayload): Promise<User> {
+  async function createUserWithStatus(payload: CreateUserPayload): Promise<CreateUserResponse> {
     saving.value = true
     error.value = null
     try {
-      const result = await api.post<{ user: User }>('/users', payload)
+      const result = await api.post<CreateUserResponse>('/users', payload)
       users.value.unshift(result.user)
-      return result.user
+      return result
     } catch (e) {
       error.value = e instanceof ApiError ? e.message : i18n.global.t('Failed to create user.')
       throw e
     } finally {
+      saving.value = false
+    }
+  }
+
+  async function createUser(payload: CreateUserPayload): Promise<User> {
+    return (await createUserWithStatus(payload)).user
+  }
+
+  async function createInvitation(email: string): Promise<{ token: string; expires_at: string }> {
+    saving.value = true
+    const controller = new AbortController()
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort()
+        reject(new Error('Invitation request timed out'))
+      }, INVITATION_REQUEST_TIMEOUT_MS)
+    })
+    try {
+      const result = await Promise.race([
+        api.post<{ token: string; expires_at: string }>('/users/invitations', { email }, { signal: controller.signal }),
+        timeout,
+      ])
+      if (typeof result?.token !== 'string' || !/^[a-f0-9]{64}$/.test(result.token)
+        || typeof result.expires_at !== 'string' || !Number.isFinite(Date.parse(result.expires_at))) {
+        throw new Error('Invitation response was invalid')
+      }
+      return result
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
       saving.value = false
     }
   }
@@ -126,5 +163,5 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  return { users, loading, saving, error, fetchUsers, createUser, updateUser, deleteUser, grantRole, revokeRole, setVerified }
+  return { users, loading, saving, error, fetchUsers, createUser, createUserWithStatus, createInvitation, updateUser, deleteUser, grantRole, revokeRole, setVerified }
 })

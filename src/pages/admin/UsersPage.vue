@@ -3,11 +3,14 @@
  * UsersPage — admin user management page.
  * Route: /settings/admin/users
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUsersStore } from '@/stores/users'
 import type { User } from '@/types/user'
+import type { Group } from '@/types/principal'
 import { ApiError } from '@/api/client'
+import { groupsApi } from '@/api/groups'
 import { useToast } from '@/composables/useToast'
 import { Icon } from '@spora-ai/components/icons'
 import Modal from '@/components/Modal.vue'
@@ -20,6 +23,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const usersStore = useUsersStore()
 const toast = useToast()
+const router = useRouter()
 
 
 const deletingUser = ref<User | null>(null)
@@ -53,23 +57,139 @@ async function loadPage(page: number): Promise<void> {
 // Create modal
 
 const showCreate = ref(false)
-const createForm = ref({ email: '', password: '' })
+const createForm = ref({ email: '', password: '', verified: false, groupIds: [] as number[] })
 const creating = ref(false)
 const createError = ref<string | null>(null)
+const createGroups = ref<Group[]>([])
+const groupsLoading = ref(false)
+const groupsError = ref(false)
+let groupsRequest = 0
+
+async function loadCreateGroups(): Promise<void> {
+  const request = ++groupsRequest
+  groupsLoading.value = true
+  groupsError.value = false
+  try {
+    const groups = await groupsApi.list()
+    if (!Array.isArray(groups)) throw new Error('Invalid groups response')
+    if (request === groupsRequest) createGroups.value = groups
+  } catch {
+    if (request === groupsRequest) groupsError.value = true
+  } finally {
+    if (request === groupsRequest) groupsLoading.value = false
+  }
+}
+
+watch(showCreate, (open) => {
+  if (open) {
+    void loadCreateGroups()
+  } else {
+    groupsRequest++
+    groupsLoading.value = false
+    groupsError.value = false
+    createGroups.value = []
+    createForm.value = { email: '', password: '', verified: false, groupIds: [] }
+    createError.value = null
+  }
+})
+
+function updateCreateGroup(id: number, checked: boolean): void {
+  const selected = createForm.value.groupIds
+  if (checked && !selected.includes(id)) {
+    createForm.value.groupIds = [...selected, id]
+  } else if (!checked) {
+    createForm.value.groupIds = selected.filter((groupId) => groupId !== id)
+  }
+}
 
 async function createUser(): Promise<void> {
-  if (!createForm.value.email.trim() || !createForm.value.password) return
+  if (creating.value || !createForm.value.email.trim() || createForm.value.password.length < 8) return
   createError.value = null
   creating.value = true
   try {
-    await usersStore.createUser({ email: createForm.value.email, password: createForm.value.password })
-    toast.success(t('User created.'))
+    const result = await usersStore.createUserWithStatus({
+      email: createForm.value.email,
+      password: createForm.value.password,
+      ...(createForm.value.verified ? { verified: true } : {}),
+      ...(createForm.value.groupIds.length ? { group_ids: [...createForm.value.groupIds] } : {}),
+    })
+    if (result.verification_email_sent === false) {
+      toast.warning(t('User created. Confirmation email delivery failed.'))
+    } else {
+      toast.success(t('User created.'))
+    }
     showCreate.value = false
-    createForm.value = { email: '', password: '' }
   } catch (e) {
-    createError.value = e instanceof ApiError ? e.message : t('Failed to create user.')
+    if (showCreate.value) createError.value = e instanceof ApiError ? e.message : t('Failed to create user.')
   } finally {
     creating.value = false
+  }
+}
+
+// Invitation links are shown only until the dialog is closed.
+const showInvitation = ref(false)
+const creatingInvitation = ref(false)
+const isInvitationOpen = computed({
+  get: () => showInvitation.value,
+  set: (open: boolean) => {
+    if (!open && creatingInvitation.value) return
+    showInvitation.value = open
+  },
+})
+const invitationEmail = ref('')
+const invitationError = ref<string | null>(null)
+const invitationLink = ref('')
+const invitationExpiry = ref('')
+const linkInput = ref<HTMLInputElement | null>(null)
+
+watch(showInvitation, (open) => {
+  if (!open) {
+    invitationEmail.value = ''
+    invitationError.value = null
+    invitationLink.value = ''
+    invitationExpiry.value = ''
+  }
+})
+
+async function createInvitation(): Promise<void> {
+  const email = invitationEmail.value.trim()
+  if (!email || creatingInvitation.value) return
+  invitationError.value = null
+  creatingInvitation.value = true
+  try {
+    const result = await usersStore.createInvitation(email)
+    if (!showInvitation.value) return
+    const hash = '#' + new URLSearchParams({ token: result.token }).toString()
+    const path = router.resolve({ name: 'accept-invitation', hash }).href
+    invitationLink.value = new URL(path, window.location.origin).href
+    invitationExpiry.value = new Date(result.expires_at).toLocaleString()
+  } catch (e) {
+    if (!showInvitation.value) return
+    invitationError.value = invitationErrorMessage(e)
+  } finally {
+    creatingInvitation.value = false
+  }
+}
+
+function invitationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'EMAIL_TAKEN') {
+    return t('This email address is already in use.')
+  }
+  if (error instanceof ApiError && error.status !== 408 && error.status < 500 && error.code !== 'INVALID_JSON') {
+    return error.message
+  }
+  return t('We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.')
+}
+
+async function copyInvitation(): Promise<void> {
+  try {
+    if (!navigator.clipboard) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(invitationLink.value)
+    toast.success(t('Invitation link copied.'))
+  } catch {
+    linkInput.value?.focus()
+    linkInput.value?.select()
+    toast.info(t('Select and copy the invitation link.'))
   }
 }
 
@@ -122,17 +242,28 @@ function isOwnAccount(user: User): boolean {
           {{ t('Manage user accounts and roles.') }}
         </p>
       </div>
-      <button
-        @click="showCreate = true"
-        class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
-        type="button"
-      >
-        <Icon
-          name="plus"
-          class="h-4 w-4 mr-1.5"
-        />
-        {{ t('Create User') }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          @click="showInvitation = true"
+          :disabled="creatingInvitation"
+          class="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium hover:bg-muted"
+          type="button"
+        >
+          {{ t('Invite User') }}
+        </button>
+        <button
+          @click="showCreate = true"
+          :disabled="creating"
+          class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow transition-colors hover:bg-primary/90"
+          type="button"
+        >
+          <Icon
+            name="plus"
+            class="h-4 w-4 mr-1.5"
+          />
+          {{ t('Create User') }}
+        </button>
+      </div>
     </div>
 
     <div
@@ -354,6 +485,85 @@ function isOwnAccount(user: User): boolean {
           class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         >
       </div>
+      <div class="flex items-start gap-3">
+        <input
+          id="create-verified"
+          v-model="createForm.verified"
+          type="checkbox"
+          aria-describedby="create-verified-description"
+          :disabled="creating"
+          class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+        >
+        <div class="flex flex-col gap-1">
+          <label
+            for="create-verified"
+            class="text-sm font-medium"
+          >{{ t('Verified') }}</label>
+          <p
+            id="create-verified-description"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t('Mark the email address as verified to allow immediate sign-in.') }}
+          </p>
+        </div>
+      </div>
+      <fieldset class="flex flex-col gap-2">
+        <legend class="text-sm font-medium">
+          {{ t('Assign groups (optional)') }}
+        </legend>
+        <p class="text-xs text-muted-foreground">
+          {{ t('Selected groups will be joined as a regular member.') }}
+        </p>
+        <output
+          v-if="groupsLoading"
+          class="block text-sm text-muted-foreground"
+        >
+          {{ t('Loading…') }}
+        </output>
+        <div
+          v-else-if="groupsError"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <p
+            role="alert"
+            class="text-xs text-destructive"
+          >
+            {{ t('Failed to load groups.') }}
+          </p>
+          <button
+            type="button"
+            class="text-sm underline"
+            @click="loadCreateGroups"
+          >
+            {{ t('Retry') }}
+          </button>
+        </div>
+        <p
+          v-else-if="createGroups.length === 0"
+          class="text-sm text-muted-foreground"
+        >
+          {{ t('No groups found.') }}
+        </p>
+        <div
+          v-else
+          class="max-h-40 overflow-y-auto space-y-2"
+        >
+          <label
+            v-for="group in createGroups"
+            :key="group.id"
+            class="flex items-start gap-2 text-sm"
+          >
+            <input
+              type="checkbox"
+              :checked="createForm.groupIds.includes(group.id)"
+              :disabled="creating"
+              class="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+              @change="updateCreateGroup(group.id, ($event.target as HTMLInputElement).checked)"
+            >
+            {{ group.name }}
+          </label>
+        </div>
+      </fieldset>
       <p
         v-if="createError"
         role="alert"
@@ -378,6 +588,92 @@ function isOwnAccount(user: User): boolean {
           type="button"
         >
           {{ creating ? t('Creating…') : t('Create User') }}
+        </button>
+      </div>
+    </template>
+  </Modal>
+
+  <Modal
+    v-model="isInvitationOpen"
+    :title="t('Invite User')"
+    :backdrop-closable="!creatingInvitation"
+    size="sm"
+  >
+    <form
+      v-if="!invitationLink"
+      id="create-invitation-form"
+      class="flex flex-col gap-3"
+      :aria-busy="creatingInvitation"
+      @submit.prevent="createInvitation"
+    >
+      <label
+        for="invitation-email"
+        class="text-sm font-medium"
+      >{{ t('Email') }}</label>
+      <input
+        id="invitation-email"
+        v-model="invitationEmail"
+        type="email"
+        required
+        :disabled="creatingInvitation"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+      >
+      <p
+        v-if="invitationError"
+        role="alert"
+        class="text-xs text-destructive"
+      >
+        {{ invitationError }}
+      </p>
+    </form>
+    <div
+      v-else
+      class="flex flex-col gap-3 text-sm"
+    >
+      <p>
+        {{ t('Share this invitation link privately. Creating another link for the same email invalidates this one.') }}
+      </p>
+      <label
+        for="invitation-link"
+        class="font-medium"
+      >{{ t('Invitation link') }}</label>
+      <input
+        id="invitation-link"
+        ref="linkInput"
+        :value="invitationLink"
+        readonly
+        class="w-full rounded-lg border border-border bg-background px-3 py-2"
+        @focus="($event.target as HTMLInputElement).select()"
+      >
+      <p class="text-muted-foreground">
+        {{ t('Expires') }} {{ invitationExpiry }}
+      </p>
+      <button
+        type="button"
+        class="self-start rounded-lg border border-border px-3 py-2 font-medium hover:bg-muted"
+        @click="copyInvitation"
+      >
+        {{ t('Copy link') }}
+      </button>
+    </div>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          :disabled="creatingInvitation"
+          @click="isInvitationOpen = false"
+        >
+          {{ invitationLink ? t('Close') : t('Cancel') }}
+        </button>
+        <button
+          v-if="!invitationLink"
+          type="submit"
+          form="create-invitation-form"
+          :disabled="creatingInvitation || !invitationEmail.trim()"
+          class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {{ creatingInvitation ? t('Creating…') : t('Create invitation link') }}
         </button>
       </div>
     </template>

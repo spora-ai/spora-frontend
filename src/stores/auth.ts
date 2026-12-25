@@ -53,6 +53,16 @@ export const useAuthStore = defineStore('auth', () => {
     csrf_token?: string
   }
 
+  interface TwoFactorChallenge {
+    two_factor_required: true
+  }
+
+  function establishSession(res: MeResponse): void {
+    user.value = normalizeUser(res.user)
+    csrfToken.value = res.csrf_token ?? null
+    initialized.value = true
+  }
+
   /**
    * Pull the current session from `GET /auth/me`. Throws on any non-2xx —
    * callers are responsible for either surfacing the failure (refresh) or
@@ -100,11 +110,20 @@ export const useAuthStore = defineStore('auth', () => {
     return initPromise
   }
 
-  async function login(email: string, password: string): Promise<void> {
-    const res = (await api.post<MeResponse>('/auth/login', { email, password }))
-    user.value = normalizeUser(res.user)
-    csrfToken.value = res.csrf_token ?? null
-    initialized.value = true
+  async function login(email: string, password: string): Promise<'authenticated' | 'two-factor-required'> {
+    const res = await api.post<MeResponse | TwoFactorChallenge>('/auth/login', { email, password })
+    if ('two_factor_required' in res && res.two_factor_required) {
+      user.value = null
+      csrfToken.value = null
+      return 'two-factor-required'
+    }
+    establishSession(res as MeResponse)
+    return 'authenticated'
+  }
+
+  async function verifyTwoFactor(code: string): Promise<void> {
+    const res = await api.post<MeResponse>('/auth/login/two-factor', { code })
+    establishSession(res)
   }
 
   /**
@@ -123,6 +142,24 @@ export const useAuthStore = defineStore('auth', () => {
     await api.post('/auth/logout').catch((e) => {
       log.warn('[auth] logout request failed; clearing local session anyway', e)
     })
+    clearSession()
+  }
+
+  /** Wait for Core to confirm that the previous session has ended. */
+  async function logoutConfirmed(): Promise<void> {
+    try {
+      const result = await api.post<{ logged_out: boolean }>('/auth/logout', undefined, {
+        suppressSessionExpired: true,
+      })
+      if (result?.logged_out !== true) throw new Error('Invalid logout response')
+    } catch (e) {
+      // The first logout may have succeeded before its response was lost.
+      if (!(e instanceof ApiError && e.status === 401 && e.code === 'UNAUTHENTICATED')) throw e
+    }
+    clearSession()
+  }
+
+  function clearSession(): void {
     user.value = null
     csrfToken.value = null
     initPromise = null
@@ -225,8 +262,10 @@ export const useAuthStore = defineStore('auth', () => {
     init,
     refresh,
     login,
+    verifyTwoFactor,
     register,
     logout,
+    logoutConfirmed,
     changePassword,
     updateAccount,
     uploadProfilePicture,

@@ -76,13 +76,40 @@ describe('useAuthStore', () => {
       mockApi.post.mockResolvedValueOnce({ user: { id: 1, email: 'test@example.com' } })
 
       const store = useAuthStore()
-      await store.login('test@example.com', 'password')
+      const result = await store.login('test@example.com', 'password')
 
       expect(mockApi.post).toHaveBeenCalledWith('/auth/login', {
         email: 'test@example.com',
         password: 'password',
       })
       expect(store.user).toEqual({ id: 1, email: 'test@example.com', roles: [] })
+      expect(result).toBe('authenticated')
+    })
+
+    it('keeps the session unauthenticated until the second factor succeeds', async () => {
+      mockApi.post
+        .mockResolvedValueOnce({ two_factor_required: true })
+        .mockResolvedValueOnce({ user: { id: 1, email: 'test@example.com' }, csrf_token: 'csrf' })
+      const store = useAuthStore()
+      expect(await store.login('test@example.com', 'password')).toBe('two-factor-required')
+      expect(store.user).toBeNull()
+      expect(store.csrfToken).toBeNull()
+      await store.verifyTwoFactor('recovery-code')
+      expect(mockApi.post).toHaveBeenLastCalledWith('/auth/login/two-factor', { code: 'recovery-code' })
+      expect(store.user).toEqual({ id: 1, email: 'test@example.com', roles: [] })
+      expect(store.csrfToken).toBe('csrf')
+      expect(store.initialized).toBe(true)
+    })
+
+    it('does not establish a session when verification fails', async () => {
+      mockApi.post
+        .mockResolvedValueOnce({ two_factor_required: true })
+        .mockRejectedValueOnce(new Error('invalid code'))
+      const store = useAuthStore()
+      await store.login('test@example.com', 'password')
+      await expect(store.verifyTwoFactor('123456')).rejects.toThrow('invalid code')
+      expect(store.user).toBeNull()
+      expect(store.csrfToken).toBeNull()
     })
   })
 
@@ -144,6 +171,39 @@ describe('useAuthStore', () => {
       expect(store.user).toBe(null)
       expect(store.csrfToken).toBe(null)
       expect(store.initialized).toBe(false)
+    })
+
+    it('preserves the local session when confirmed logout fails', async () => {
+      const store = useAuthStore()
+      store.user = { id: 1, email: 'test@example.com', username: 'u', name: 'U', is_admin: false, roles: [], verified: true }
+      store.csrfToken = 'live-csrf-token'
+      store.initialized = true
+      mockApi.post.mockRejectedValueOnce(new Error('network down'))
+
+      await expect(store.logoutConfirmed()).rejects.toThrow('network down')
+
+      expect(store.user?.id).toBe(1)
+      expect(store.csrfToken).toBe('live-csrf-token')
+      expect(store.initialized).toBe(true)
+    })
+
+    it.each(['receipt', 'already signed out'] as const)('clears the session after Core confirms logout via %s', async (outcome) => {
+      const store = useAuthStore()
+      store.user = { id: 1, email: 'test@example.com', username: 'u', name: 'U', is_admin: false, roles: [], verified: true }
+      store.csrfToken = 'live-csrf-token'
+      store.initialized = true
+      if (outcome === 'receipt') mockApi.post.mockResolvedValueOnce({ logged_out: true })
+      else {
+        const { ApiError } = await import('@/api/client')
+        mockApi.post.mockRejectedValueOnce(new ApiError('UNAUTHENTICATED', 'Not logged in', 401))
+      }
+
+      await store.logoutConfirmed()
+
+      expect(store.user).toBe(null)
+      expect(store.csrfToken).toBe(null)
+      expect(store.initialized).toBe(false)
+      expect(mockApi.post).toHaveBeenCalledWith('/auth/logout', undefined, { suppressSessionExpired: true })
     })
   })
 

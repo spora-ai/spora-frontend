@@ -92,6 +92,23 @@ describe('useUsersStore', () => {
   })
 
   describe('createUser', () => {
+    it('keeps the created user and returns the email delivery status', async () => {
+      mockApi.post.mockResolvedValueOnce({ user: mockUser, verification_email_sent: false })
+      const store = useUsersStore()
+      const result = await store.createUserWithStatus({ email: mockUser.email, password: 'password123' })
+      expect(result.verification_email_sent).toBe(false)
+      expect(store.users).toEqual([mockUser])
+      expect(store.error).toBeNull()
+    })
+
+    it('forwards verification and group assignments to the creation endpoint', async () => {
+      mockApi.post.mockResolvedValueOnce({ user: mockUser })
+      const store = useUsersStore()
+      const payload = { email: 'new@example.com', password: 'password123', verified: true, group_ids: [1, 2] }
+      await store.createUser(payload)
+      expect(mockApi.post).toHaveBeenCalledWith('/users', payload)
+    })
+
     it('posts to /users and prepends to users list', async () => {
       mockApi.post.mockResolvedValueOnce({ user: mockUser })
 
@@ -109,6 +126,54 @@ describe('useUsersStore', () => {
       const store = useUsersStore()
       await expect(store.createUser({ email: 'dup@example.com', password: 'secret' })).rejects.toThrow(ApiError)
       expect(store.error).toBe('Email already exists')
+    })
+  })
+
+  describe('createInvitation', () => {
+    it('posts the email and returns the link credentials without adding a user', async () => {
+      const invitation = { token: 'a'.repeat(64), expires_at: '2030-01-01T12:00:00Z' }
+      mockApi.post.mockResolvedValueOnce(invitation)
+      const store = useUsersStore()
+      expect(await store.createInvitation('new@example.com')).toEqual(invitation)
+      expect(mockApi.post).toHaveBeenCalledWith('/users/invitations', { email: 'new@example.com' }, { signal: expect.any(AbortSignal) })
+      expect(store.users).toEqual([])
+      expect(store.saving).toBe(false)
+    })
+
+    it('propagates errors and clears the saving state', async () => {
+      mockApi.post.mockRejectedValueOnce(new ApiError('EMAIL_TAKEN', 'Email taken', 409))
+      const store = useUsersStore()
+      await expect(store.createInvitation('existing@example.com')).rejects.toThrow(ApiError)
+      expect(store.error).toBeNull()
+      expect(store.saving).toBe(false)
+    })
+
+    it('aborts and bounds an invitation request that never settles', async () => {
+      vi.useFakeTimers()
+      mockApi.post.mockReturnValueOnce(new Promise(() => {}))
+      const store = useUsersStore()
+      const request = store.createInvitation('new@example.com')
+      const rejection = expect(request).rejects.toThrow('Invitation request timed out')
+      const options = mockApi.post.mock.calls[0]?.[2] as { signal: AbortSignal }
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      await rejection
+      expect(options.signal.aborted).toBe(true)
+      expect(store.saving).toBe(false)
+    })
+
+    it('treats a transport failure as an uncertain invitation outcome', async () => {
+      mockApi.post.mockRejectedValueOnce(new TypeError('offline'))
+      const store = useUsersStore()
+      await expect(store.createInvitation('new@example.com')).rejects.toThrow('offline')
+      expect(store.saving).toBe(false)
+    })
+
+    it('rejects a malformed successful invitation receipt', async () => {
+      mockApi.post.mockResolvedValueOnce({ token: undefined, expires_at: 'not-a-date' })
+      const store = useUsersStore()
+      await expect(store.createInvitation('new@example.com')).rejects.toThrow('Invitation response was invalid')
+      expect(store.saving).toBe(false)
     })
   })
 
