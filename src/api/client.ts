@@ -61,7 +61,7 @@ export function setHostAuthStore(store: AuthStore): void {
   _hostAuthStore = store
 }
 
-async function injectCsrfIfNeeded(method: string, headers: Record<string, string>): Promise<void> {
+async function injectCsrfIfNeeded(method: string, headers: Record<string, string>, options: RequestOptions): Promise<void> {
   if (!STATE_CHANGING_METHODS.has(method)) {
     return
   }
@@ -75,7 +75,7 @@ async function injectCsrfIfNeeded(method: string, headers: Record<string, string
     return
   }
   // Token missing but user appears logged in — fetch a fresh one from /auth/me
-  const meRes = await api.get<{ csrf_token?: string }>('/auth/me')
+  const meRes = await api.get<{ csrf_token?: string }>('/auth/me', undefined, { signal: options.signal })
   if (meRes.csrf_token) {
     auth.$patch({ csrfToken: meRes.csrf_token })
     headers['X-CSRF-Token'] = meRes.csrf_token
@@ -99,7 +99,11 @@ function buildError(body: Record<string, unknown> | null, status: number): ApiEr
 async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = buildHeaders(init)
-  await injectCsrfIfNeeded(method, headers)
+  throwIfAborted(options.signal)
+  await injectCsrfIfNeeded(method, headers, options)
+  // A preflight implementation or fixture may resolve despite abort; never
+  // send the state-changing request once its caller has cancelled it.
+  throwIfAborted(options.signal)
 
   const response = await fetch(`${BASE_URL}/api/v1${path}`, {
     ...init,
@@ -117,6 +121,12 @@ async function request<T>(path: string, init: RequestInit = {}, options: Request
 
   // body.data is the standard envelope; fall back to the whole body for bare responses.
   return ((body === null ? undefined : (body.data ?? body)) as T)
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+  }
 }
 
 function buildHeaders(init: RequestInit): Record<string, string> {
@@ -223,9 +233,9 @@ function encodeScalar(value: unknown): string | null {
 }
 
 export const api = {
-  get: <T>(path: string, query?: Record<string, unknown>) => {
+  get: <T>(path: string, query?: Record<string, unknown>, options?: RequestOptions) => {
     const suffix = query ? buildQueryString(query) : ''
-    return request<T>(path + suffix)
+    return request<T>(path + suffix, {}, options)
   },
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }, options),

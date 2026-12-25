@@ -8,8 +8,11 @@ import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const loginHref = router.resolve({ name: 'login' }).href
 const { t } = useI18n()
 const auth = useAuthStore()
+
+type InvitationAcceptance = { user?: { id?: unknown; email?: unknown } }
 
 function readToken(hash: string): string {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('token') ?? ''
@@ -19,6 +22,7 @@ function readToken(hash: string): string {
 // Keep the invitation in memory only. Replace the URL after reading the fragment
 // so it does not remain in the browser's history.
 let token = readToken(route.hash)
+let uncertainToken = ''
 let invitationGeneration = 0
 const displayName = ref('')
 const password = ref('')
@@ -28,13 +32,18 @@ const invalid = ref(!token)
 const success = ref(false)
 const loading = ref(false)
 const signingOut = ref(false)
+const showRecovery = ref(false)
+const signOutError = ref('')
 
 async function signOutAndSignIn(): Promise<void> {
   if (signingOut.value) return
   signingOut.value = true
-  error.value = ''
-  await auth.logoutConfirmed().then(() => router.push({ name: 'login' }), () => {
-    error.value = t('Could not sign out. Please try again.')
+  signOutError.value = ''
+  await auth.logoutConfirmed().then(() => {
+    // Start the invitee's login with fresh stores and session-expiry handlers.
+    window.location.replace(loginHref)
+  }, () => {
+    signOutError.value = t('Could not sign out. Please try again.')
   }).finally(() => {
     signingOut.value = false
   })
@@ -56,10 +65,13 @@ watch(() => route.hash, (hash) => {
   }
   invitationGeneration++
   token = nextToken
+  if (nextToken !== uncertainToken) uncertainToken = ''
   loading.value = false
   invalid.value = !token
   success.value = false
+  showRecovery.value = false
   error.value = ''
+  signOutError.value = ''
   displayName.value = ''
   password.value = ''
   confirmPassword.value = ''
@@ -67,14 +79,33 @@ watch(() => route.hash, (hash) => {
 })
 
 function handleAcceptanceError(failure: unknown): void {
+  const ambiguous = !(failure instanceof ApiError)
+    || failure.status === 408
+    || failure.status >= 500
+    || failure.code === 'INVALID_JSON'
+  if (ambiguous) {
+    uncertainToken = token
+    error.value = t('We could not confirm whether this invitation was accepted. If you already created the account, sign in with the password you entered. If that does not work, ask an administrator for a new invitation.')
+    return
+  }
+
   switch (failure instanceof ApiError ? failure.code : undefined) {
     case 'INVALID_INVITATION':
+      showRecovery.value = token !== '' && token === uncertainToken
       invalid.value = true
       token = ''
       password.value = ''
       confirmPassword.value = ''
       return
     case 'EMAIL_TAKEN':
+      if (token !== '' && token === uncertainToken) {
+        showRecovery.value = true
+        invalid.value = true
+        token = ''
+        password.value = ''
+        confirmPassword.value = ''
+        return
+      }
       error.value = t('An account already exists for this email address.')
       return
     case 'VALIDATION_ERROR':
@@ -85,9 +116,16 @@ function handleAcceptanceError(failure: unknown): void {
   }
 }
 
+function hasAcceptedUser(result: InvitationAcceptance | undefined): boolean {
+  const user = result?.user
+  return typeof user?.id === 'number' && Number.isSafeInteger(user.id) && user.id > 0
+    && typeof user.email === 'string' && user.email.length > 0
+}
+
 async function submit(): Promise<void> {
   if (!token || loading.value) return
   error.value = ''
+  signOutError.value = ''
   if (!displayName.value.trim()) {
     error.value = t('Display Name')
     return
@@ -108,14 +146,18 @@ async function submit(): Promise<void> {
   loading.value = true
   const submittedGeneration = invitationGeneration
   try {
-    await api.post('/auth/invitations/accept', {
+    const result = await api.post<InvitationAcceptance>('/auth/invitations/accept', {
       token,
       display_name: displayName.value.trim(),
       password: password.value,
       confirm_password: confirmPassword.value,
     })
     if (submittedGeneration !== invitationGeneration) return
+    if (!hasAcceptedUser(result)) {
+      throw new Error('Invitation acceptance response was invalid')
+    }
     success.value = true
+    uncertainToken = ''
     token = ''
     password.value = ''
     confirmPassword.value = ''
@@ -140,11 +182,11 @@ async function submit(): Promise<void> {
             {{ t('Your account is ready. You can now sign in.') }}
           </output>
           <p
-            v-if="error"
+            v-if="signOutError"
             role="alert"
             class="text-sm text-destructive"
           >
-            {{ error }}
+            {{ signOutError }}
           </p>
         </div>
         <button
@@ -156,13 +198,13 @@ async function submit(): Promise<void> {
         >
           {{ t('Sign out and sign in') }}
         </button>
-        <RouterLink
+        <a
           v-else
-          to="/login"
+          :href="loginHref"
           class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {{ t('Sign in') }}
-        </RouterLink>
+        </a>
         <RouterLink
           v-if="auth.user"
           :to="{ name: 'dashboard' }"
@@ -176,7 +218,7 @@ async function submit(): Promise<void> {
           role="alert"
           class="text-center text-sm text-destructive"
         >
-          {{ t('This invitation is invalid or has expired. Ask an administrator for a new invitation.') }}
+          {{ showRecovery ? t('We could not confirm whether this invitation was accepted. If you already created the account, sign in with the password you entered. If that does not work, ask an administrator for a new invitation.') : t('This invitation is invalid or has expired. Ask an administrator for a new invitation.') }}
         </p>
         <p class="text-center">
           <RouterLink
@@ -186,13 +228,29 @@ async function submit(): Promise<void> {
           >
             {{ t('Dashboard') }}
           </RouterLink>
-          <RouterLink
+          <a
             v-else
-            to="/login"
+            :href="loginHref"
             class="text-sm font-medium underline-offset-4 hover:underline"
           >
-            {{ t('Back to sign in') }}
-          </RouterLink>
+            {{ showRecovery ? t('Sign in') : t('Back to sign in') }}
+          </a>
+        </p>
+        <button
+          v-if="showRecovery && auth.user"
+          type="button"
+          :disabled="signingOut"
+          class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          @click="signOutAndSignIn"
+        >
+          {{ t('Sign out and sign in') }}
+        </button>
+        <p
+          v-if="showRecovery && signOutError"
+          role="alert"
+          class="text-center text-sm text-destructive"
+        >
+          {{ signOutError }}
         </p>
       </template>
       <template v-else>
@@ -250,6 +308,29 @@ async function submit(): Promise<void> {
             class="text-sm text-destructive"
           >
             {{ error }}
+          </p>
+          <a
+            v-if="uncertainToken && !auth.user"
+            :href="loginHref"
+            class="block text-center text-sm font-medium underline-offset-4 hover:underline"
+          >
+            {{ t('Sign in') }}
+          </a>
+          <button
+            v-if="uncertainToken && auth.user"
+            type="button"
+            :disabled="signingOut"
+            class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            @click="signOutAndSignIn"
+          >
+            {{ t('Sign out and sign in') }}
+          </button>
+          <p
+            v-if="uncertainToken && signOutError"
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            {{ signOutError }}
           </p>
           <button
             type="submit"

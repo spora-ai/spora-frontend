@@ -1,6 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { reactive } from 'vue'
 import AcceptInvitationPage from '@/pages/AcceptInvitationPage.vue'
 import { api, ApiError } from '@/api/client'
@@ -58,6 +58,8 @@ describe('AcceptInvitationPage', () => {
     authMock.user = null
   })
 
+  afterEach(() => vi.restoreAllMocks())
+
   it('rejects missing, malformed and query-string tokens without calling the API', async () => {
     for (const url of ['/invite', '/invite?token=' + token, '/invite#token=bad', '/invite#token=' + 'A'.repeat(64)]) {
       const { wrapper } = await mountPage(url)
@@ -109,10 +111,11 @@ describe('AcceptInvitationPage', () => {
   })
 
   it('keeps the existing session until the user explicitly signs out', async () => {
+    const replaceLocation = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
     authMock.user = { id: 2 }
     authMock.logoutConfirmed.mockImplementationOnce(async () => { authMock.user = null })
-    post.mockResolvedValueOnce({ user: { id: 1 } })
-    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    post.mockResolvedValueOnce({ user: { id: 1, email: 'jane@example.com' } })
+    const { wrapper } = await mountPage('/invite#token=' + token)
     await fillForm(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -121,15 +124,16 @@ describe('AcceptInvitationPage', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(authMock.logoutConfirmed).toHaveBeenCalledOnce()
-    expect(router.currentRoute.value.name).toBe('login')
+    expect(replaceLocation).toHaveBeenCalledExactlyOnceWith('/login')
     wrapper.unmount()
   })
 
   it('stays on the invitation success screen and allows retry when sign-out fails', async () => {
+    const replaceLocation = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
     authMock.user = { id: 2 }
     authMock.logoutConfirmed.mockRejectedValueOnce(new Error('offline'))
       .mockImplementationOnce(async () => { authMock.user = null })
-    post.mockResolvedValueOnce({ user: { id: 1 } })
+    post.mockResolvedValueOnce({ user: { id: 1, email: 'jane@example.com' } })
     const { wrapper, router } = await mountPage('/invite#token=' + token)
     await fillForm(wrapper)
     await wrapper.get('form').trigger('submit')
@@ -138,13 +142,14 @@ describe('AcceptInvitationPage', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('accept-invitation')
+    expect(replaceLocation).not.toHaveBeenCalled()
     expect(authMock.user).toEqual({ id: 2 })
     expect(wrapper.get('[role="alert"]').text()).toContain('Could not sign out')
 
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(authMock.logoutConfirmed).toHaveBeenCalledTimes(2)
-    expect(router.currentRoute.value.name).toBe('login')
+    expect(replaceLocation).toHaveBeenCalledExactlyOnceWith('/login')
     wrapper.unmount()
   })
 
@@ -177,7 +182,7 @@ describe('AcceptInvitationPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/invite')
     expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe(' Jane Doe ')
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
-    pending.resolve({ user: { id: 1 } })
+    pending.resolve({ user: { id: 1, email: 'jane@example.com' } })
     await flushPromises()
     expect(wrapper.text()).toContain('Invitation accepted')
     expect(post).toHaveBeenCalledTimes(1)
@@ -198,14 +203,14 @@ describe('AcceptInvitationPage', () => {
     await fillForm(wrapper)
     await wrapper.get('form').trigger('submit')
     expect(post).toHaveBeenLastCalledWith('/auth/invitations/accept', expect.objectContaining({ token: nextToken }))
-    if (outcome === 'success') first.resolve({ user: { id: 1 } })
+    if (outcome === 'success') first.resolve({ user: { id: 1, email: 'jane@example.com' } })
     else if (outcome === 'invalid') first.reject(new ApiError('Invalid', 'INVALID_INVITATION', 422))
     else first.reject(new Error('offline'))
     await flushPromises()
     expect(wrapper.text()).not.toContain('Invitation accepted')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
-    second.resolve({ user: { id: 2 } })
+    second.resolve({ user: { id: 2, email: 'jane@example.com' } })
     await flushPromises()
     expect(wrapper.text()).toContain('Invitation accepted')
     wrapper.unmount()
@@ -232,13 +237,102 @@ describe('AcceptInvitationPage', () => {
     wrapper.unmount()
   })
 
-  it('shows a retry message for unexpected failures', async () => {
+  it.each([
+    new Error('offline'),
+    new ApiError('Timeout', 'TIMEOUT', 408),
+    new ApiError('Unavailable', 'SERVER_ERROR', 503),
+    new ApiError('Malformed response', 'INVALID_JSON', 200),
+  ])('shows sign-in recovery guidance after an ambiguous acceptance outcome: %s', async (failure) => {
+    post.mockRejectedValueOnce(failure)
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not confirm whether this invitation was accepted')
+    expect(wrapper.get('a[href="/login"]').text()).toBe('Sign in')
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(post).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('treats a malformed successful response as an ambiguous acceptance', async () => {
+    post.mockResolvedValueOnce({ user: { id: 1 } })
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not confirm whether this invitation was accepted')
+    expect(wrapper.get('a[href="/login"]').text()).toBe('Sign in')
+    expect(wrapper.find('form').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers sign-out and sign-in recovery to an already signed-in user', async () => {
+    const replaceLocation = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    authMock.user = { id: 2 }
+    authMock.logoutConfirmed.mockImplementationOnce(async () => { authMock.user = null })
     post.mockRejectedValueOnce(new Error('offline'))
     const { wrapper } = await mountPage('/invite#token=' + token)
     await fillForm(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Please try again')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Sign out and sign in')).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text() === 'Sign out and sign in')!.trigger('click')
+    await flushPromises()
+    expect(replaceLocation).toHaveBeenCalledExactlyOnceWith('/login')
+    wrapper.unmount()
+  })
+
+  it.each(['INVALID_INVITATION', 'EMAIL_TAKEN'] as const)(
+    'keeps sign-in recovery guidance when a retry after ambiguity returns %s',
+    async (code) => {
+      post.mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(new ApiError('Rejected', code, code === 'EMAIL_TAKEN' ? 409 : 422))
+      const { wrapper } = await mountPage('/invite#token=' + token)
+      await fillForm(wrapper)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('could not confirm whether this invitation was accepted')
+
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('could not confirm whether this invitation was accepted')
+      expect(wrapper.findAll('a[href="/login"]').some((link) => link.text() === 'Sign in')).toBe(true)
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(post).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    },
+  )
+
+  it('clears ambiguous acceptance recovery when a different invitation replaces the token', async () => {
+    post.mockRejectedValueOnce(new Error('offline'))
+    const { wrapper, router } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not confirm whether this invitation was accepted')
+
+    const nextToken = 'b'.repeat(64)
+    await router.push('/invite#token=' + nextToken)
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('form').exists()).toBe(true)
+    await fillForm(wrapper)
+    post.mockRejectedValueOnce(new ApiError('Expired', 'INVALID_INVITATION', 422))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('invalid or has expired')
+    expect(wrapper.get('[role="alert"]').text()).not.toContain('could not confirm')
+    wrapper.unmount()
+  })
+
+  it('shows the ordinary expired invitation message without prior ambiguity', async () => {
+    post.mockRejectedValueOnce(new ApiError('Expired', 'INVALID_INVITATION', 422))
+    const { wrapper } = await mountPage('/invite#token=' + token)
+    await fillForm(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('invalid or has expired')
     wrapper.unmount()
   })
 })

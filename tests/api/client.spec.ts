@@ -250,6 +250,32 @@ describe('CSRF token injection', () => {
       await api.post('/auth/logout', undefined, { signal: controller.signal })
       expect(requestInit().signal).toBe(controller.signal)
     })
+
+    it('aborts the CSRF preflight and never sends the POST after cancellation', async () => {
+      mockStoreState.csrfToken.value = null
+      mockStoreState.user.value = { id: 1, email: 'a@b.com' }
+      let finishBody!: (body: string) => void
+      const body = new Promise<string>((resolve) => { finishBody = resolve })
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: () => body,
+      } as Response)
+
+      const controller = new AbortController()
+      const request = api.post('/auth/logout', undefined, { signal: controller.signal })
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1))
+      expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/auth/me')
+      expect(requestInit(0).signal).toBe(controller.signal)
+
+      controller.abort()
+      finishBody(JSON.stringify({ data: { csrf_token: 'fresh-token' } }))
+
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    })
   })
 
   // Regression coverage for the JSON.parse hardening — without this, a

@@ -419,5 +419,12 @@ describe('router/index', () => {
       authState.user = null
       expect(await guard({ meta: {}, name: 'accept-invitation' })).toBeUndefined()
     })
+
+    it('does not prefetch the signed-in user’s groups for an invitation', async () => {
+      authState.user = { id: 2 }
+      const guard = getGuard()
+      expect(await guard({ meta: {}, name: 'accept-invitation' })).toBeUndefined()
+      expect(groupsFetchMock).not.toHaveBeenCalled()
+    })
   })
 })

@@ -1313,6 +1313,7 @@
   "Voice not configured": "Voice not configured",
   "Wait time before auto-retry (0 = disabled).": "Wait time before auto-retry (0 = disabled).",
   "We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.": "We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.",
+  "We could not confirm whether this invitation was accepted. If you already created the account, sign in with the password you entered. If that does not work, ask an administrator for a new invitation.": "We could not confirm whether this invitation was accepted. If you already created the account, sign in with the password you entered. If that does not work, ask an administrator for a new invitation.",
   "We'll send a confirmation link to your new email address.": "We'll send a confirmation link to your new email address.",
   "We've sent a verification link to": "We've sent a verification link to",
   "Web": "Web",

@@ -1301,6 +1301,7 @@
   "Voice message retention": "Aufbewahrung von Sprachnachrichten",
   "Voice not configured": "Sprache nicht konfiguriert",
   "Wait time before auto-retry (0 = disabled).": "Wartezeit vor der automatischen Wiederholung (0 = deaktiviert).",
+  "We could not confirm whether this invitation was accepted. If you already created the account, sign in with the password you entered. If that does not work, ask an administrator for a new invitation.": "Wir konnten nicht bestätigen, ob diese Einladung angenommen wurde. Wenn Sie das Konto bereits erstellt haben, melden Sie sich mit dem eingegebenen Passwort an. Falls das nicht funktioniert, bitten Sie einen Administrator um eine neue Einladung.",
   "We could not confirm whether the invitation was created. Creating another link may invalidate a link already sent for this email.": "Die Erstellung der Einladung konnte nicht bestätigt werden. Ein neuer Link kann einen bereits versendeten Link für diese E-Mail-Adresse ungültig machen.",
   "We'll send a confirmation link to your new email address.": "Wir senden einen Bestätigungslink an Ihre neue E-Mail-Adresse.",
   "We've sent a verification link to": "Wir haben einen Bestätigungslink gesendet an",

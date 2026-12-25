@@ -261,7 +261,9 @@ router.beforeEach(async (to) => {
   await Promise.all(inits)
 
   markStaleCaches(auth, groups, agents)
-  prefetchGroups(auth, groups)
+  if (to.name !== 'accept-invitation') {
+    prefetchGroups(auth, groups)
+  }
   return guardTarget(to, auth)
 })
 
